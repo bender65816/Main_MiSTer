@@ -8,6 +8,13 @@ static uint8_t ecc[NEXT_RS_DISK];
 static uint8_t ecc_fail;
 static uint8_t ecc_count;
 
+// NeXT's Canon OMD-5010 optical drive formats 1296-byte physical sectors
+// (1024 user bytes + 272 Reed-Solomon parity bytes), whereas standard Previous
+// and archival .od images store only the 1024-byte user payload (e.g. 256 MB).
+// When a 1024B-aligned image (not already a multiple of 1296B) is mounted, we
+// scale its exposed virtual byte size to 1296B/sector, synthesize RS parity on
+// 512B LBA reads, and RS-decode 1296B sector writes (or 0xFF erase passes)
+// back into 1024B file sectors.
 static fileTYPE *mo_f;
 static int       mo_raw;
 static int       mo_ro;
@@ -36,6 +43,8 @@ static const uint8_t *load_encoded(uint32_t sec)
 static void commit_wsec(uint32_t sec)
 {
 	if (mo_ro || !mo_wdirty || sec >= mo_sectors || !mo_f || !mo_f->opened()) return;
+	// The OMD-5010 erase pass writes 1296 bytes of 0xFF prior to data write;
+	// map an erased physical sector to 1024 zeroed user bytes in the raw image.
 	int all_ff = 1;
 	for (int i = 0; i < NEXT_MO_ECC_BYTES; i++)
 		if (mo_wbuf[i] != 0xFF) { all_ff = 0; break; }
