@@ -11,7 +11,6 @@
 #define NEXT_MO_ECC_FAIL   1296
 #define NEXT_MO_ECC_COUNT  1297
 
-// Transparent 1024B/sector <-> 1296B/sector Reed-Solomon translation for raw .od images.
 #define NEXT_MO_RAW_SUPPORT 1
 void next_mo_mount(fileTYPE *f, int writable);
 void next_mo_unmount(void);
