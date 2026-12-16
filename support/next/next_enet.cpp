@@ -27,7 +27,7 @@ extern int  ethernet_open(const char *iface, int promiscuous);
 extern void ethernet_close(void);
 extern void ethernet_send(const uint8_t *frame, int len);
 extern int  ethernet_recv_nb(uint8_t *buf, int maxlen);
-extern int  ethernet_set_mac_filter(const uint8_t *mac);
+extern int  ethernet_set_mac_filter_mcast(const uint8_t *mac);
 extern int  ethernet_macvlan_create(const char *parent, const char *name, const uint8_t *mac);
 extern void ethernet_macvlan_delete(const char *name);
 extern int  a2065_mode_available(int mode);
@@ -143,6 +143,7 @@ static void open_link(int mode)
 		break;
 	case NB_MODE_ETH1:
 		iface = "eth1";
+		promisc = 1;   // guest MAC differs from eth1's MAC: promiscuous plus BPF
 		break;
 	case NB_MODE_MACVLAN:
 		if (!mac_known) return;    // needs the guest MAC to create the child
@@ -173,8 +174,9 @@ static void open_link(int mode)
 		while (ethernet_recv_nb(scratch, MAX_FRAME) > 0) ;
 	}
 
-	if (mode == NB_MODE_ETH0 && mac_known)
-		ethernet_set_mac_filter(guest_mac);
+	// pass group addresses through BPF so the core's 7213 NIC filters multicast
+	if ((mode == NB_MODE_ETH0 || mode == NB_MODE_ETH1) && mac_known)
+		ethernet_set_mac_filter_mcast(guest_mac);
 
 	printf("[next-enet] bridge up on %s (mode %d)\n", iface, mode);
 }
@@ -247,8 +249,8 @@ void next_enet_poll(void)
 		mac_known = 1;
 		printf("[next-enet] guest MAC %02X:%02X:%02X:%02X:%02X:%02X\n",
 		       m[0], m[1], m[2], m[3], m[4], m[5]);
-		if (link_open && cur_mode == NB_MODE_ETH0)
-			ethernet_set_mac_filter(guest_mac);
+		if (link_open && (cur_mode == NB_MODE_ETH0 || cur_mode == NB_MODE_ETH1))
+			ethernet_set_mac_filter_mcast(guest_mac);
 	}
 
 	// follow the OSD selection
