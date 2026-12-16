@@ -49,9 +49,9 @@ static int slot_kind(int index)
 {
 	switch (a2_core_kind()) {
 	case 1:
-		if (index == 0 || index == 1) return 0;  // HDD
-		if (index == 2) return 1;                 // 3.5"
-		if (index == 3) return 2;                 // 5.25"
+		if (index == 0 || index == 1 || index == 7 || index == 8) return 0; // Hard Disks 1-4 (S0,S1,S7,S8)
+		if (index == 2 || index == 5) return 1;                             // 3.5" Drive 1 & Drive 2 (S2,S5)
+		if (index == 3 || index == 6) return 2;                             // 5.25" Drive 1 & Drive 2 (S3,S6)
 		return -1;
 	case 2:
 		if (index == 1) return 0;                 // HDD (slot 7)
@@ -378,34 +378,56 @@ void iigs_write(int disk, fileTYPE *f, uint64_t lba, int ack)
 	if (t < 0) return;   // header block (TMAP/TRKS dir) — nothing to persist
 
 	if (g_wb_kind[disk] == 1) {
-		// 3.5": decode the track's ProDOS blocks, write that block range back.
-		static uint8_t po[A2_35_IMAGE_SIZE];
+		// 3.5": decode into a per-track buffer (no cross-disk static array!) and
+		// persist only sectors whose GCR checksums decoded validly.
+		uint8_t trk_po[12 * 512];
 		int base = 0, cnt = 0;
-		if (a2_woz35_decode_track(g_woz[disk], g_woz_sz[disk], t, po, &base, &cnt) > 0) {
+		uint16_t valid_mask = 0;
+		int got = a2_woz35_decode_track_masked(g_woz[disk], g_woz_sz[disk], t,
+		                                       trk_po, &base, &cnt, &valid_mask);
+		if (cnt > 0 && got == cnt) {
 			if (FileSeek(f, g_wb_off[disk] + (int64_t)base * 512, SEEK_SET))
-				FileWriteAdv(f, po + (size_t)base * 512, (size_t)cnt * 512);
+				FileWriteAdv(f, trk_po, (size_t)cnt * 512);
+		} else if (got > 0) {
+			for (int s = 0; s < cnt; s++) {
+				if ((valid_mask >> s) & 1U) {
+					if (FileSeek(f, g_wb_off[disk] + (int64_t)(base + s) * 512, SEEK_SET))
+						FileWriteAdv(f, trk_po + (size_t)s * 512, 512);
+				}
+			}
 		}
 	} else {
-		// 5.25": decode the DOS-order track and restore the detected source order.
-		static uint8_t dsk[A2_525_IMAGE_SIZE];
-		int got = a2_woz525_decode_track(g_woz[disk], g_woz_sz[disk], t, dsk);
+		// 5.25": decode into a per-track DOS-order buffer and persist only
+		// checksum-valid sectors in the detected source order.
+		uint8_t trk_dos[A2_TRACK_SIZE];
+		uint16_t valid_mask = 0;
+		int got = a2_woz525_decode_track_masked(g_woz[disk], g_woz_sz[disk], t,
+		                                        trk_dos, &valid_mask);
 		if (g_wb_nib[disk]) {
-			// re-nibblize the whole track and persist to disk
 			if (got == A2_SECTORS_PER_TRACK) {
-				static uint8_t nibtrk[A2_NIB_TRACK_SIZE];
-				a2_dsk_track_to_nib(nibtrk, dsk + (size_t)t * A2_TRACK_SIZE, t);
+				uint8_t nibtrk[A2_NIB_TRACK_SIZE];
+				a2_dsk_track_to_nib(nibtrk, trk_dos, t);
 				if (FileSeek(f, g_wb_off[disk] + (int64_t)t * A2_NIB_TRACK_SIZE, SEEK_SET))
 					FileWriteAdv(f, nibtrk, A2_NIB_TRACK_SIZE);
 			}
-		} else if (got > 0) {
+		} else if (got == A2_SECTORS_PER_TRACK) {
 			uint8_t out[A2_TRACK_SIZE];
-			const uint8_t *src = dsk + (size_t)t * A2_TRACK_SIZE;
 			if (g_wb_order[disk] == 1)
-				a2_dos_track_to_prodos(out, src);
+				a2_dos_track_to_prodos(out, trk_dos);
 			else
-				memcpy(out, src, A2_TRACK_SIZE);
+				memcpy(out, trk_dos, A2_TRACK_SIZE);
 			if (FileSeek(f, g_wb_off[disk] + (int64_t)t * A2_TRACK_SIZE, SEEK_SET))
 				FileWriteAdv(f, out, A2_TRACK_SIZE);
+		} else if (got > 0) {
+			for (int fs = 0; fs < A2_SECTORS_PER_TRACK; fs++) {
+				if (!((valid_mask >> fs) & 1U)) continue;
+				int dst_sec = (g_wb_order[disk] == 1) ? a2_dos_sector_to_prodos(fs) : fs;
+				if (dst_sec < 0) continue;
+				int64_t sec_off = g_wb_off[disk] + (int64_t)t * A2_TRACK_SIZE +
+				                  (int64_t)dst_sec * A2_SECTOR_SIZE;
+				if (FileSeek(f, sec_off, SEEK_SET))
+					FileWriteAdv(f, trk_dos + (size_t)fs * A2_SECTOR_SIZE, A2_SECTOR_SIZE);
+			}
 		}
 	}
 }
