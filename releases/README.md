@@ -12,10 +12,10 @@ Prebuilt ARM Linux `MiSTer` binary built from upstream `MiSTer-devel/Main_MiSTer
 
 - **Apple IIgs 4-Drive Floppy, 4-Unit SmartPort & `2MG`/`DC42` Protection (`support/a2/iigs_disk.cpp`, `iigs_fmt.cpp`)**: Extends `slot_kind()` for Hard Disks 3–4 (`S7`/`S8`) and 3.5"/5.25" Drive 2 mounts (`S5`/`S6`) so `.po`/`.2mg`/`.dsk`/`.do`/`.nib` images convert to WOZ in RAM across all four floppy drives; honors `2MG` `write_protected` (flags bit 31), exact `data_len`, `DC42` read-only HDD mounts, and synthesized WOZ `INFO` write-protect; and adds track-seam wrap decoding with per-sector checksum-masked writeback.
 - **Apple IIgs Uthernet II Slots 1–5 & W5100 TCP/UDP Offload (`support/a2/iigs_uthernet2*.cpp`)**: Supports `status[61:59]` (Slots 1–5 with `status[28:27]` fallback), atomic `Sn_IR` (`$0n02`) doorbell write-1-to-clear, and non-blocking POSIX TCP/UDP socket offload across W5100 Sockets 0–3.
-- **NeXT Fixed-VHD Footer, 4.3BSD CHS Scaling, Raw 256 MiB `.od` MO & 8 x 64 KiB HDD Write Cache (`Main_MiSTer` #1461/#1463 merged, #1462 open)**: Full NeXTSTEP SCSI/MO installation & write-coalescing support.
+- **NeXT Fixed-VHD Footer, 4.3BSD CHS Scaling, Raw 256 MiB `.od` MO, 8 x 64 KiB HDD Write Cache & Multicast/`eth1` RX (`support/next/*`)**: Full NeXTSTEP SCSI/MO installation & write-coalescing support (#1461/#1463 merged, #1462 open), plus IEEE 802.3 multicast cBPF forwarding (`ethernet_set_mac_filter_mcast`) and `eth1` promiscuous guest-MAC reception in `next_enet.cpp`.
 
 ## Checksum
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `MiSTer-bender-beta_20261216` | 1,489,832 B | `00b881ec9956099e58d0b9479b8decef` | `0d3bb9b8076afdd422e8489bb8ffc870a086164ce895460574a4c0ef6b1ed2f7` |
+| `MiSTer-bender-beta_20261216` | 1,489,832 B | `056b2caae7e19868c6cd0a9bd5649bbe` | `e3458c3ba1a82c04a4dc246074244f79a0b5c1b557e954743cd04bf7e1879791` |
