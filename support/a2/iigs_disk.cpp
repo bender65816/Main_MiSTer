@@ -40,8 +40,8 @@ static int a2_core_kind(void)
 }
 
 // Slot kinds: 0 = hard disk; 1 = 3.5"; 2 = 5.25". -1 = not a slot we handle.
-//   Apple IIgs (Apple-IIgs.sv, VDNUM=4): S0,S1 = hard disk; S2 = 3.5"; S3 = 5.25".
-//   Apple //e  (Apple-II.sv,   VDNUM=3): S0,S2 = 5.25" (Disk II drives 1/2); S1 = hard disk.
+//   Apple IIgs (Apple-IIgs.sv): S0,S1,S7,S8 = hard disk; S2,S5 = 3.5"; S3,S6 = 5.25".
+//   Apple //e  (Apple-II.sv):   S0,S2 = 5.25" (Disk II drives 1/2); S1 = hard disk.
 // The //e core's Disk II is the same WOZ engine as the IIgs's, so its floppy
 // slots get the same treatment: native WOZ passed through, everything else
 // converted to WOZ in memory.
@@ -189,8 +189,9 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 	int wt     = woz_disk_type(head, hn);
 	int is_nib = (f->size == A2_NIB_IMAGE_SIZE);
 	TwoMG m;
+	DC42 d_dc42;
 	int is_2mg = twomg_parse(head, f->size, &m);
-	int is_dc42 = dc42_probe(head, f->size);
+	int is_dc42 = dc42_parse(head, f->size, &d_dc42);
 
 	if (kind == 0) {
 		// ----- hard-disk slot: permissive (any ProDOS-order block image) -----
@@ -204,12 +205,14 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 		else if (is_dc42) off = 84;
 		if (off == 0) return IIGS_PASSTHRU;   // raw .po/.hdv: generic path serves it
 
+		int hdd_w        = (!is_dc42 && !(is_2mg && m.write_protected)) ? FileCanWrite(name) : 0;
 		g_mode[index]    = 0;
 		g_hdr_off[index] = off;
-		if (f->size > off) f->size -= off;     // core sees the payload size
-		*out_writable = FileCanWrite(name);
-		printf("IIgs: HDD slot %d, header offset %lld, payload %lld bytes\n",
-		       index, (long long)off, (long long)f->size);
+		g_wb_ok[index]   = hdd_w;
+		f->size          = is_2mg ? (int64_t)m.data_len : (int64_t)d_dc42.data_size;
+		*out_writable    = hdd_w;
+		printf("IIgs: HDD slot %d, header offset %lld, payload %lld bytes, %s\n",
+		       index, (long long)off, (long long)f->size, hdd_w ? "read-write" : "read-only");
 		return IIGS_HANDLED;
 	}
 
@@ -273,6 +276,7 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 				wb_order = order_525;
 			}
 		}
+		if (mm.write_protected) wb_ok = 0;
 	} else if (dc42_probe(raw, raw_len)) {
 		wb_ok = 0;                                                // DC42: read-only (stale checksum)
 	} else if (raw_len == A2_NIB_IMAGE_SIZE) {
@@ -297,6 +301,14 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 	uint8_t *woz = build_woz(kind, order_525, raw, raw_len, &woz_sz);
 	free(raw);
 	if (!woz) { reject("Could not convert this disk to WOZ."); return IIGS_REJECT; }
+	if (!wb_ok && woz_sz >= 80) {
+		woz[22] = 1;
+		uint32_t crc = woz_crc32(woz + 12, woz_sz - 12);
+		woz[8]  = (uint8_t)(crc & 0xff);
+		woz[9]  = (uint8_t)((crc >> 8) & 0xff);
+		woz[10] = (uint8_t)((crc >> 16) & 0xff);
+		woz[11] = (uint8_t)((crc >> 24) & 0xff);
+	}
 
 	g_mode[index]    = 1;
 	g_woz[index]     = woz;
@@ -342,8 +354,11 @@ void iigs_read(int disk, fileTYPE *f, uint64_t lba, uint32_t blks, int ack)
 			memcpy(buf, g_woz[disk] + off, n < sz ? (size_t)n : sz);
 		}
 	} else {
-		if (FileSeek(f, (int64_t)(lba * 512 + g_hdr_off[disk]), SEEK_SET)) {
-			int r = FileReadAdv(f, buf, sz);
+		if (lba * 512 < (uint64_t)f->size &&
+		    FileSeek(f, (int64_t)(lba * 512 + g_hdr_off[disk]), SEEK_SET)) {
+			uint64_t rem = (uint64_t)f->size - lba * 512;
+			int want = rem < sz ? (int)rem : (int)sz;
+			int r = FileReadAdv(f, buf, want);
 			if (r < 0) memset(buf, 0, sz);
 		}
 	}
@@ -363,7 +378,8 @@ void iigs_write(int disk, fileTYPE *f, uint64_t lba, int ack)
 
 	if (g_mode[disk] == 0) {
 		// Hard disk: write straight back to the file at the header offset.
-		if (FileSeek(f, (int64_t)(lba * 512 + g_hdr_off[disk]), SEEK_SET))
+		if (g_wb_ok[disk] && (lba + 1) * 512 <= (uint64_t)f->size &&
+		    FileSeek(f, (int64_t)(lba * 512 + g_hdr_off[disk]), SEEK_SET))
 			FileWriteAdv(f, chunk, 512);
 		return;
 	}
