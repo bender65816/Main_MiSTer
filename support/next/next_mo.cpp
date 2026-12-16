@@ -1,4 +1,5 @@
 #include <string.h>
+#include <strings.h>
 #include "../../user_io.h"
 #include "../../hardware.h"
 #include "next_mo.h"
@@ -16,6 +17,7 @@ static int64_t   mo_rsec = -1;
 static uint8_t   mo_rbuf[NEXT_RS_DISK];
 static int64_t   mo_wsec = -1;
 static int       mo_wdirty;
+static unsigned long mo_wlast;
 static uint8_t   mo_wbuf[NEXT_RS_DISK];
 
 static const uint8_t *load_encoded(uint32_t sec)
@@ -65,13 +67,57 @@ void next_mo_unmount(void)
 	mo_rsec = -1;
 	mo_wsec = -1;
 	mo_wdirty = 0;
+	mo_wlast = 0;
 }
 
-void next_mo_mount(fileTYPE *f, int writable)
+void next_mo_poll(void)
+{
+	if (mo_wsec >= 0 && mo_wdirty && (long)(GetTimer(0) - mo_wlast) >= 50)
+	{
+		commit_wsec((uint32_t)mo_wsec);
+		mo_wsec = -1;
+		mo_wdirty = 0;
+	}
+}
+
+static int detect_raw_mo(const char *name, fileTYPE *f)
+{
+	if ((f->size % NEXT_RS_DATA) != 0) return 0;
+	if ((f->size % NEXT_MO_ECC_BYTES) != 0) return 1;
+
+	uint8_t probe[NEXT_RS_DISK];
+	int64_t blocks = f->size / NEXT_MO_ECC_BYTES;
+	int64_t limit = (blocks < 32) ? blocks : 32;
+	for (int64_t b = 0; b < limit; b++)
+	{
+		if (!FileSeek(f, b * NEXT_MO_ECC_BYTES, SEEK_SET)) break;
+		if (FileReadAdv(f, probe, NEXT_MO_ECC_BYTES) != NEXT_MO_ECC_BYTES) break;
+		int nz = 0, nff = 0;
+		for (int i = 0; i < NEXT_MO_ECC_BYTES; i++)
+		{
+			if (probe[i] != 0x00) nz = 1;
+			if (probe[i] != 0xFF) nff = 1;
+		}
+		if (nz && nff)
+		{
+			FileSeek(f, 0, SEEK_SET);
+			return next_rs_decode(probe) < 0;
+		}
+	}
+	FileSeek(f, 0, SEEK_SET);
+	if (name)
+	{
+		size_t n = strlen(name);
+		if (n >= 3 && !strcasecmp(name + n - 3, ".od")) return 1;
+	}
+	return 0;
+}
+
+void next_mo_mount(const char *name, fileTYPE *f, int writable)
 {
 	next_mo_unmount();
 	if (!f || f->size <= 0) return;
-	if ((f->size % NEXT_MO_ECC_BYTES) != 0 && (f->size % NEXT_RS_DATA) == 0)
+	if (detect_raw_mo(name, f))
 	{
 		mo_f = f;
 		mo_raw = 1;
@@ -131,6 +177,7 @@ void next_mo_write(uint64_t lba, const uint8_t *buf, int sz)
 			}
 			memcpy(mo_wbuf + soff, buf + pos, take);
 			mo_wdirty = 1;
+			mo_wlast = GetTimer(0);
 		}
 		if (mo_wsec == (int64_t)sec && (soff + take) == NEXT_MO_ECC_BYTES)
 		{
