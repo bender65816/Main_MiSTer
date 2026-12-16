@@ -143,7 +143,7 @@ static void open_link(int mode)
 		break;
 	case NB_MODE_ETH1:
 		iface = "eth1";
-		promisc = 1;
+		promisc = 1;   // guest MAC differs from eth1's MAC: promiscuous plus BPF
 		break;
 	case NB_MODE_MACVLAN:
 		if (!mac_known) return;    // needs the guest MAC to create the child
@@ -174,6 +174,7 @@ static void open_link(int mode)
 		while (ethernet_recv_nb(scratch, MAX_FRAME) > 0) ;
 	}
 
+	// pass group addresses through BPF so the core's 7213 NIC filters multicast
 	if ((mode == NB_MODE_ETH0 || mode == NB_MODE_ETH1) && mac_known)
 		ethernet_set_mac_filter_mcast(guest_mac);
 
