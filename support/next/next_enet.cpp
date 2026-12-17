@@ -306,6 +306,7 @@ void next_enet_poll(void)
 
 	// drain guest transmissions
 	uint64_t wptr = rd64(NB_TXWPTR_OFF);
+	// core reset zeroed TX_WPTR: resync read index and drop pre-reset RX queue
 	if (wptr < tx_rd)
 	{
 		tx_rd = wptr;
