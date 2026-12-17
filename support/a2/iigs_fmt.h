@@ -145,6 +145,23 @@ int a2_woz525_decode_track(const uint8_t *woz, size_t woz_size, int track, uint8
 int a2_woz525_decode_track_masked(const uint8_t *woz, size_t woz_size, int track,
                                   uint8_t *track_out, uint16_t *valid_mask);
 
+// ---- Apple Partition Map (APM) multi-partition CD-ROM / HDD parsing ----
+#define A2_APM_MAX_PARTS 16
+typedef struct {
+	uint32_t start_block;   // 512-byte LBA start within image
+	uint32_t block_count;   // 512-byte block count
+	int      is_prodos;     // 1 = Apple_PRODOS, 0 = Apple_HFS
+	char     name[33];
+	char     type[33];
+} A2ApmPart;
+
+// Parse an Apple Partition Map from the leading bytes of an image (blocks 0..N).
+// Collects mountable Apple_PRODOS and Apple_HFS partitions (ordering Apple_PRODOS
+// partitions first so bootable IIgs CDs like Golden Orchard place their bootable
+// ProDOS partition on the primary unit). Returns number of mountable partitions (0 if not APM).
+int apm_parse(const uint8_t *buf, size_t buf_len, uint64_t image_size,
+              A2ApmPart *out_parts, int max_parts);
+
 #ifdef __cplusplus
 }
 #endif
