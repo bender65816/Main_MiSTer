@@ -7,7 +7,7 @@
 //   +0x0008  TX_WPTR   FPGA increments per transmitted frame
 //   +0x0010  RX_WPTR   this daemon increments per delivered frame
 //   +0x0018  RX_RPTR   FPGA increments per consumed frame
-//   +0x0020  GUEST_MAC bit63 valid, bits[47:0] station address
+//   +0x0020  GUEST_MAC bit63 valid, bits[57:56] rx_mode (3 = promisc), bits[47:0] station address
 //   +0x0028  NET_MODE  NXTETH02 only: bit63 valid, bits[2:0] the NB_MODE_, latched at core reset
 //   +0x0800  TX slots: 4 x 2048 bytes (u64 len header, then frame)
 //   +0x2800  RX slots: 4 x 2048 bytes
@@ -114,6 +114,7 @@ static int read_guest_mac(uint8_t *out, int *rxm)
 static void apply_eth_filter(int mode)
 {
 	if (mode != NB_MODE_ETH0 && mode != NB_MODE_ETH1) return;
+	// detach BPF in RX_PROMISCUOUS (3); otherwise keep unicast+broadcast filter
 	if (guest_rx_mode == 3)
 		ethernet_clear_filter();
 	else if (mac_known)
@@ -329,9 +330,11 @@ void next_enet_poll(void)
 		int len = ethernet_recv_nb(frame, sizeof(frame));
 		if (len <= 0) break;
 		if (len < 14 || len > MAX_WIRE_FRAME) continue;
+		// without BPF attached in promiscuous mode, drop our own TX echo
 		if (guest_rx_mode == 3 && mac_known && valid_unicast_mac(guest_mac) &&
 		    !memcmp(frame + 6, guest_mac, 6))
 			continue;
+		// pad short host/tap frames to the 60-byte Ethernet minimum (excl. FCS)
 		if (len < 60)
 		{
 			memset(frame + len, 0, 60 - len);
