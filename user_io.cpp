@@ -2259,8 +2259,11 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 	}
 	DisableIO();
 
-	// notify core of possible sd image change
-	spi_uio_cmd8(UIO_SET_SDSTAT, (1 << index) | (writable ? 0 : 0x80));
+	// notify core of possible sd image change (slots >= 7 shift above bit 7 read-only flag)
+	if (index < 7)
+		spi_uio_cmd8(UIO_SET_SDSTAT, (1 << index) | (writable ? 0 : 0x80));
+	else
+		spi_uio_cmd16(UIO_SET_SDSTAT, (uint16_t)((writable ? 0 : 0x80) | (1u << (index + 1))));
 	return ret ? 1 : 0;
 }
 
