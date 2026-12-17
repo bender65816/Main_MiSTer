@@ -306,6 +306,11 @@ void next_enet_poll(void)
 
 	// drain guest transmissions
 	uint64_t wptr = rd64(NB_TXWPTR_OFF);
+	if (wptr < tx_rd)
+	{
+		tx_rd = wptr;
+		rxq_flush();
+	}
 	if (wptr - tx_rd > NB_RING) tx_rd = wptr - NB_RING;
 	while (tx_rd != wptr)
 	{
