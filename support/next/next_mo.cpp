@@ -1,5 +1,8 @@
 #include <string.h>
 #include <strings.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include "../../user_io.h"
 #include "../../hardware.h"
 #include "next_mo.h"
@@ -10,6 +13,9 @@ static uint8_t ecc_fail;
 static uint8_t ecc_count;
 
 static fileTYPE *mo_f;
+static dev_t     mo_dev;
+static ino_t     mo_ino;
+static int       mo_fd_plus1;
 static int       mo_raw;
 static int       mo_ro;
 static uint32_t  mo_sectors;
@@ -35,9 +41,13 @@ static const uint8_t *load_encoded(uint32_t sec)
 	return mo_rbuf;
 }
 
-static void commit_wsec(uint32_t sec)
+static int commit_wsec(uint32_t sec)
 {
-	if (mo_ro || !mo_wdirty || sec >= mo_sectors || !mo_f || !mo_f->opened()) return;
+	if (mo_ro || !mo_wdirty || sec >= mo_sectors) return 0;
+	struct stat64 st;
+	int live_match = (mo_f && mo_f->filp && !fstat64(fileno(mo_f->filp), &st) &&
+	                  st.st_dev == mo_dev && st.st_ino == mo_ino);
+	if (!live_match && mo_fd_plus1 <= 0) return 0;
 	int all_ff = 1;
 	for (int i = 0; i < NEXT_MO_ECC_BYTES; i++)
 		if (mo_wbuf[i] != 0xFF) { all_ff = 0; break; }
@@ -49,18 +59,33 @@ static void commit_wsec(uint32_t sec)
 	else
 	{
 		memcpy(dec, mo_wbuf, NEXT_MO_ECC_BYTES);
-		if (next_rs_decode(dec) < 0) return;
+		if (next_rs_decode(dec) < 0) return 0;
 	}
 	diskled_on();
-	if (FileSeek(mo_f, (int64_t)sec * NEXT_RS_DATA, SEEK_SET))
-		FileWriteAdv(mo_f, dec, NEXT_RS_DATA);
+	if (live_match)
+	{
+		if (FileSeek(mo_f, (int64_t)sec * NEXT_RS_DATA, SEEK_SET))
+			FileWriteAdv(mo_f, dec, NEXT_RS_DATA);
+	}
+	else
+	{
+		(void)pwrite64(mo_fd_plus1 - 1, dec, NEXT_RS_DATA, (off64_t)sec * NEXT_RS_DATA);
+	}
 	if (mo_rsec == (int64_t)sec) mo_rsec = -1;
+	return 1;
 }
 
 void next_mo_unmount(void)
 {
 	if (mo_wsec >= 0 && mo_wdirty) commit_wsec((uint32_t)mo_wsec);
+	if (mo_fd_plus1 > 0)
+	{
+		close(mo_fd_plus1 - 1);
+		mo_fd_plus1 = 0;
+	}
 	mo_f = 0;
+	mo_dev = 0;
+	mo_ino = 0;
 	mo_raw = 0;
 	mo_ro = 0;
 	mo_sectors = 0;
@@ -80,6 +105,20 @@ void next_mo_poll(void)
 	}
 }
 
+static int probe_mo_block(fileTYPE *f, int64_t byte_off, int len, uint8_t *probe)
+{
+	if (byte_off < 0 || byte_off + len > f->size) return 0;
+	if (!FileSeek(f, byte_off, SEEK_SET)) return 0;
+	if (FileReadAdv(f, probe, len) != len) return 0;
+	int nz = 0, nff = 0;
+	for (int i = 0; i < len; i++)
+	{
+		if (probe[i] != 0x00) nz = 1;
+		if (probe[i] != 0xFF) nff = 1;
+	}
+	return nz && nff;
+}
+
 static int detect_raw_mo(const char *name, fileTYPE *f)
 {
 	if ((f->size % NEXT_RS_DATA) != 0) return 0;
@@ -90,19 +129,21 @@ static int detect_raw_mo(const char *name, fileTYPE *f)
 	int64_t limit = (blocks < 32) ? blocks : 32;
 	for (int64_t b = 0; b < limit; b++)
 	{
-		if (!FileSeek(f, b * NEXT_MO_ECC_BYTES, SEEK_SET)) break;
-		if (FileReadAdv(f, probe, NEXT_MO_ECC_BYTES) != NEXT_MO_ECC_BYTES) break;
-		int nz = 0, nff = 0;
-		for (int i = 0; i < NEXT_MO_ECC_BYTES; i++)
-		{
-			if (probe[i] != 0x00) nz = 1;
-			if (probe[i] != 0xFF) nff = 1;
-		}
-		if (nz && nff)
+		if (probe_mo_block(f, b * NEXT_MO_ECC_BYTES, NEXT_MO_ECC_BYTES, probe))
 		{
 			FileSeek(f, 0, SEEK_SET);
 			return next_rs_decode(probe) < 0;
 		}
+	}
+	if (probe_mo_block(f, 848LL * NEXT_MO_ECC_BYTES, NEXT_MO_ECC_BYTES, probe))
+	{
+		FileSeek(f, 0, SEEK_SET);
+		return next_rs_decode(probe) < 0;
+	}
+	if (probe_mo_block(f, 848LL * NEXT_RS_DATA, NEXT_RS_DATA, probe))
+	{
+		FileSeek(f, 0, SEEK_SET);
+		return 1;
 	}
 	FileSeek(f, 0, SEEK_SET);
 	if (name)
@@ -122,6 +163,25 @@ void next_mo_mount(const char *name, fileTYPE *f, int writable)
 		mo_f = f;
 		mo_raw = 1;
 		mo_ro = !writable;
+		if (f->filp)
+		{
+			struct stat64 st;
+			int raw_fd = fileno(f->filp);
+			if (raw_fd >= 0 && !fstat64(raw_fd, &st))
+			{
+				mo_dev = st.st_dev;
+				mo_ino = st.st_ino;
+				if (writable)
+				{
+					int dfd = dup(raw_fd);
+					if (dfd >= 0)
+					{
+						fcntl(dfd, F_SETFD, FD_CLOEXEC);
+						mo_fd_plus1 = dfd + 1;
+					}
+				}
+			}
+		}
 		mo_sectors = (uint32_t)(f->size / NEXT_RS_DATA);
 		f->size = (int64_t)mo_sectors * NEXT_MO_ECC_BYTES;
 	}
@@ -181,9 +241,11 @@ void next_mo_write(uint64_t lba, const uint8_t *buf, int sz)
 		}
 		if (mo_wsec == (int64_t)sec && (soff + take) == NEXT_MO_ECC_BYTES)
 		{
-			commit_wsec(sec);
-			mo_wsec = -1;
-			mo_wdirty = 0;
+			if (commit_wsec(sec))
+			{
+				mo_wsec = -1;
+				mo_wdirty = 0;
+			}
 		}
 		pos  += (int)take;
 		voff += take;
