@@ -27,7 +27,7 @@ extern int  ethernet_open(const char *iface, int promiscuous);
 extern void ethernet_close(void);
 extern void ethernet_send(const uint8_t *frame, int len);
 extern int  ethernet_recv_nb(uint8_t *buf, int maxlen);
-extern int  ethernet_set_mac_filter_mcast(const uint8_t *mac);
+extern int  ethernet_set_mac_filter(const uint8_t *mac);
 extern void ethernet_clear_filter(void);
 extern int  ethernet_macvlan_create(const char *parent, const char *name, const uint8_t *mac);
 extern void ethernet_macvlan_delete(const char *name);
@@ -117,7 +117,7 @@ static void apply_eth_filter(int mode)
 	if (guest_rx_mode == 3)
 		ethernet_clear_filter();
 	else if (mac_known)
-		ethernet_set_mac_filter_mcast(guest_mac);
+		ethernet_set_mac_filter(guest_mac);
 }
 
 static void rxq_flush(void)
