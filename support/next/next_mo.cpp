@@ -105,20 +105,6 @@ void next_mo_poll(void)
 	}
 }
 
-static int probe_mo_block(fileTYPE *f, int64_t byte_off, int len, uint8_t *probe)
-{
-	if (byte_off < 0 || byte_off + len > f->size) return 0;
-	if (!FileSeek(f, byte_off, SEEK_SET)) return 0;
-	if (FileReadAdv(f, probe, len) != len) return 0;
-	int nz = 0, nff = 0;
-	for (int i = 0; i < len; i++)
-	{
-		if (probe[i] != 0x00) nz = 1;
-		if (probe[i] != 0xFF) nff = 1;
-	}
-	return nz && nff;
-}
-
 static int detect_raw_mo(const char *name, fileTYPE *f)
 {
 	if ((f->size % NEXT_RS_DATA) != 0) return 0;
@@ -129,21 +115,19 @@ static int detect_raw_mo(const char *name, fileTYPE *f)
 	int64_t limit = (blocks < 32) ? blocks : 32;
 	for (int64_t b = 0; b < limit; b++)
 	{
-		if (probe_mo_block(f, b * NEXT_MO_ECC_BYTES, NEXT_MO_ECC_BYTES, probe))
+		if (!FileSeek(f, b * NEXT_MO_ECC_BYTES, SEEK_SET)) break;
+		if (FileReadAdv(f, probe, NEXT_MO_ECC_BYTES) != NEXT_MO_ECC_BYTES) break;
+		int nz = 0, nff = 0;
+		for (int i = 0; i < NEXT_MO_ECC_BYTES; i++)
+		{
+			if (probe[i] != 0x00) nz = 1;
+			if (probe[i] != 0xFF) nff = 1;
+		}
+		if (nz && nff)
 		{
 			FileSeek(f, 0, SEEK_SET);
 			return next_rs_decode(probe) < 0;
 		}
-	}
-	if (probe_mo_block(f, 848LL * NEXT_MO_ECC_BYTES, NEXT_MO_ECC_BYTES, probe))
-	{
-		FileSeek(f, 0, SEEK_SET);
-		return next_rs_decode(probe) < 0;
-	}
-	if (probe_mo_block(f, 848LL * NEXT_RS_DATA, NEXT_RS_DATA, probe))
-	{
-		FileSeek(f, 0, SEEK_SET);
-		return 1;
 	}
 	FileSeek(f, 0, SEEK_SET);
 	if (name)

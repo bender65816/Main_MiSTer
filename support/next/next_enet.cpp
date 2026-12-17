@@ -335,7 +335,6 @@ void next_enet_poll(void)
 		int len = ethernet_recv_nb(frame, sizeof(frame));
 		if (len <= 0) break;
 		if (len < 14 || len > MAX_WIRE_FRAME) continue;
-		if (guest_rx_mode == 0) continue;
 		// without BPF attached in promiscuous mode, drop our own TX echo
 		if (guest_rx_mode == 3 && mac_known && valid_unicast_mac(guest_mac) &&
 		    !memcmp(frame + 6, guest_mac, 6))

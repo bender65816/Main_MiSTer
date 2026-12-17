@@ -136,14 +136,10 @@ static int mount_chd(const char *name)
 		printf("NeXT CD: failed to load chd %s\n", name);
 		return NEXT_CDROM_REJECT;
 	}
-	cd.is_chd  = 1;
-	cd.hunknum = -1;
 	cd.hunkbuf = (uint8_t *)malloc(cd.toc.chd_hunksize);
-	if (!cd.hunkbuf)
-	{
-		next_cdrom_unmount(NEXT_CDROM_SLOT);
-		return NEXT_CDROM_REJECT;
-	}
+	if (!cd.hunkbuf) return NEXT_CDROM_REJECT;
+	cd.hunknum = -1;
+	cd.is_chd  = 1;
 	return finish_mount("chd");
 }
 
