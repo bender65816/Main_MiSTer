@@ -288,9 +288,6 @@ void diskled_on();
 char is_menu();
 char is_arcade();
 char user_io_a2_woz_enabled();
-int  user_io_is_sd_slot_empty(int index);
-int  user_io_mount_virtual_ro(int index, const char *path, uint64_t size, sd_service_t svc);
-void user_io_unmount_virtual(int index);
 
 #define HomeDir(x) user_io_get_core_path(x)
 #define CoreName user_io_get_core_name()
