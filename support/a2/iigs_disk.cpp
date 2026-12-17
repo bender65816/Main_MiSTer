@@ -28,6 +28,7 @@ static int        g_wb_order[16] = {};  // 5.25 source order: 0 = DOS, 1 = ProDO
 static int        g_wb_nib[16]   = {};  // 5.25 source is NIB (.nib / 2MG fmt 2): persist 6656B/track
 static uint8_t   *g_dc42_pay[16] = {};  // 800K DC42 payload mirror for header checksum write-back
 // Multi-partition APM CD-ROM / HDD tracking (mode 0):
+static int        g_apm_parent[16] = { -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 };
 static int        g_apm_part_idx[16] = { -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 };
 static char       g_apm_path[16][512] = {};
 
@@ -77,7 +78,7 @@ static void reject(const char *msg)
 	InfoMessage(msg, 5000, "Wrong disk for slot");
 }
 
-void iigs_unmount(int index)
+static void iigs_clear_slot(int index)
 {
 	if (index < 0 || index >= 16) return;
 	if (g_woz[index])      { free(g_woz[index]);      g_woz[index] = NULL; }
@@ -90,8 +91,21 @@ void iigs_unmount(int index)
 	g_wb_off[index] = 0;
 	g_wb_order[index] = 0;
 	g_wb_nib[index] = 0;
+	g_apm_parent[index] = -1;
 	g_apm_part_idx[index] = -1;
 	g_apm_path[index][0] = '\0';
+}
+
+void iigs_unmount(int index)
+{
+	if (!iigs_is_core() || index < 0 || index >= 16) return;
+	for (int c = 0; c < 16; c++) {
+		if (c != index && g_apm_parent[c] == index) {
+			iigs_clear_slot(c);
+			user_io_unmount_virtual(c);
+		}
+	}
+	iigs_clear_slot(index);
 }
 
 // Read the entire open image into a freshly malloc'd buffer (caller frees).
@@ -245,6 +259,30 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 				printf("IIgs: APM slot %d -> partition %d/%d '%s' (%s, start=%u blks=%u), read-only\n",
 				       index, p_sel + 1, nparts, parts[p_sel].name, parts[p_sel].type,
 				       parts[p_sel].start_block, parts[p_sel].block_count);
+
+				// Auto-map additional partitions onto currently-empty Slot 7 units (IIgs core only).
+				if (a2_core_kind() == 1 && p_sel == 0 && nparts > 1) {
+					int next_p = 1;
+					for (int si = 0; si < 4 && next_p < nparts; si++) {
+						int u = hdd_slots[si];
+						if (u == index || !user_io_is_sd_slot_empty(u)) continue;
+						iigs_clear_slot(u);
+						uint64_t psz = (uint64_t)parts[next_p].block_count * 512ULL;
+						g_mode[u]         = 0;
+						g_hdr_off[u]      = (int64_t)parts[next_p].start_block * 512LL;
+						g_wb_ok[u]        = 0;
+						g_apm_parent[u]   = index;
+						g_apm_part_idx[u] = next_p;
+						snprintf(g_apm_path[u], sizeof(g_apm_path[u]), "%s", name);
+						if (user_io_mount_virtual_ro(u, name, psz, iigs_sd_service)) {
+							printf("IIgs: APM auto-mounted partition %d/%d '%s' (%s) on slot %d\n",
+							       next_p + 1, nparts, parts[next_p].name, parts[next_p].type, u);
+							next_p++;
+						} else {
+							iigs_clear_slot(u);
+						}
+					}
+				}
 				return IIGS_HANDLED;
 			}
 		}
