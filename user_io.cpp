@@ -2051,6 +2051,32 @@ void user_io_file_info(const char *ext)
 	DisableFpga();
 }
 
+static void user_io_notify_sd_stat(int index, __off64_t size, int writable)
+{
+	user_io_sd_set_config();
+
+	// send mounted image size first then notify about mounting
+	EnableIO();
+	spi8(UIO_SET_SDINFO);
+	if (io_ver)
+	{
+		spi32_w(size);
+		spi32_w(size >> 32);
+	}
+	else
+	{
+		spi32_b(size);
+		spi32_b(size >> 32);
+	}
+	DisableIO();
+
+	// notify core of possible sd image change (slots >= 7 shift above bit 7 read-only flag)
+	if (index < 7)
+		spi_uio_cmd8(UIO_SET_SDSTAT, (1 << index) | (writable ? 0 : 0x80));
+	else
+		spi_uio_cmd16(UIO_SET_SDSTAT, (uint16_t)((writable ? 0 : 0x80) | (1u << (index + 1))));
+}
+
 int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_size, int image)
 {
 	int writable = 0;
@@ -2192,6 +2218,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 		sgi_unmount(index);
 		decalpha_unmount(index);
 		next_unmount(index);
+		iigs_unmount(index);
 		a3_unmount(index);
 		falcon_scsi_unmount(index);
 		st_fdd_unmount(index);
@@ -2232,12 +2259,6 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 		printf("Mount %s as %s on %d slot\n", name, writable ? "read-write" : "read-only", index);
 	}
 
-	user_io_sd_set_config();
-
-	// send mounted image size first then notify about mounting
-	EnableIO();
-	spi8(UIO_SET_SDINFO);
-
 	__off64_t size = pc88_size(index, sd_image[index].size);
 	if (ret) size = (__off64_t)st_fdd_size(index, (uint64_t)size);
 	if (!ret && pre)
@@ -2247,24 +2268,36 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 		size = pre_size;
 	}
 
-	if (io_ver)
-	{
-		spi32_w(size);
-		spi32_w(size >> 32);
-	}
-	else
-	{
-		spi32_b(size);
-		spi32_b(size >> 32);
-	}
-	DisableIO();
-
-	// notify core of possible sd image change (slots >= 7 shift above bit 7 read-only flag)
-	if (index < 7)
-		spi_uio_cmd8(UIO_SET_SDSTAT, (1 << index) | (writable ? 0 : 0x80));
-	else
-		spi_uio_cmd16(UIO_SET_SDSTAT, (uint16_t)((writable ? 0 : 0x80) | (1u << (index + 1))));
+	user_io_notify_sd_stat(index, size, writable);
 	return ret ? 1 : 0;
+}
+
+int user_io_is_sd_slot_empty(int index)
+{
+	if (index < 0 || index >= 16) return 0;
+	return sd_image[index].size == 0;
+}
+
+int user_io_mount_virtual_ro(int index, const char *path, uint64_t size, sd_service_t svc)
+{
+	if (index < 0 || index >= 16 || !path || !size) return 0;
+	FileClose(&sd_image[index]);
+	if (!FileOpenEx(&sd_image[index], path, O_RDONLY)) return 0;
+	sd_image[index].size = (__off64_t)size;
+	sd_image_service[index] = svc;
+	buffer_lba[index] = -1;
+	user_io_notify_sd_stat(index, (__off64_t)size, 0);
+	return 1;
+}
+
+void user_io_unmount_virtual(int index)
+{
+	if (index < 0 || index >= 16) return;
+	FileClose(&sd_image[index]);
+	sd_image[index].size = 0;
+	sd_image_service[index] = nullptr;
+	buffer_lba[index] = -1;
+	user_io_notify_sd_stat(index, 0, 0);
 }
 
 void user_io_bufferinvalidate(unsigned char index)
