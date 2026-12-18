@@ -1,14 +1,19 @@
 # Prebuilt MiSTer Binaries (`bender65816/Main_MiSTer`)
 
-Ready-to-run ARM Linux `MiSTer` host binary built directly from upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`7df8048` — **100% upstream parity**, incorporating merged PRs `#1461`, `#1462`, `#1463`, `#1465`, `#1466`, `#1468`, and `#1470` with zero unmerged local patches), compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
+Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`985a386`) plus pending changes on `integration` (`3037752`), compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
 
 Pair with the FPGA core bitstreams in [`bender65816/Apple-IIgs_MiSTer` `releases/`](https://github.com/bender65816/Apple-IIgs_MiSTer/tree/builds/releases), [`bender65816/NeXT_MiSTer` `releases/`](https://github.com/bender65816/NeXT_MiSTer/tree/builds/releases), and [`bender65816/NeXT-Color_MiSTer` `releases/`](https://github.com/bender65816/NeXT-Color_MiSTer/tree/builds/releases) until the next official dated `MiSTer_YYYYMMDD` release rolls out via `update_all`.
 
 ## Installation on MiSTer SD Card
 
 1. Back up your existing `/media/fat/MiSTer` binary on the MiSTer SD card.
-2. Copy `MiSTer-bender-beta_20261217` to `/media/fat/MiSTer` (renamed to `MiSTer`).
+2. Copy `MiSTer-bender-beta_20261218` to `/media/fat/MiSTer` (renamed to `MiSTer`).
 3. Reboot MiSTer (or restart `MiSTer` over SSH).
+
+## Included Pending Changes (Above Upstream `985a386`)
+
+- **BeBox Core Support, DEC 21040 Ethernet Bridge & SCSI CD-ROM Translation ([`Main_MiSTer` #1474](https://github.com/MiSTer-devel/Main_MiSTer/pull/1474) [open])**: Adds `support/bebox/` (`is_bebox()`, `bebox_poll()`, `bebox_sd_service()`), the 64 KB DDR3 ring Ethernet bridge (`"BBXETH01"` at `0x1FF00000`, OSD `[23:21]`, `eth0`/`eth1`/`macvlan`/`tap0`), and SCSI CD-ROM slot 1 CUE/BIN/CHD & CD-DA translation with RAM zero-fill for flat-ISO `"MCDA"` probes.
+- **Apple IIgs 400K 3.5" WOZ Conversion, DC42 Checksum Write-Back & Sony GCR Zone Padding (`support/a2/`, queued PR)**: Adds 400K single-sided 3.5" ProDOS/2MG/DC42/DSK conversion and per-track write-back, live big-endian `dataChecksum` write-back for tagless 400K/800K DC42 images, read-only enforcement for optical HDD mounts, exact Sony speed-zone bit-capacity padding (`76928..51456` bits), and strict GCR header/data/checksum validation across 16,384-bit index-seam wraps.
 
 ## Included Upstream Improvements
 
@@ -24,4 +29,4 @@ Pair with the FPGA core bitstreams in [`bender65816/Apple-IIgs_MiSTer` `releases
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `MiSTer-bender-beta_20261217` (`7df8048`) | 1,489,832 B | `7b80caf0e2fecf6e65b35047138cc37c` | `40ec673ab2680049f47ba55fd1ec6a1c357bc5ae7f90e3bd4296a06d6b27ce5a` |
+| `MiSTer-bender-beta_20261218` (`3037752`) | 1,498,040 B | `bbe3f5f720691fb98c91d39f3b78b7e1` | `471aa260aa4ef8850d78b7e8d76f3636a2764682f0a7200a69436456e67a0254` |
