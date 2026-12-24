@@ -786,6 +786,10 @@ static void parse_config()
 					{
 						bebox_remember_nvram(str);
 					}
+					else if (is_maciifx() && idx == MACIIFX_NVRAM_SLOT)
+					{
+						maciifx_remember_nvram(str);
+					}
 					else
 					{
 						if (!is_c128()) user_io_set_index((user_io_ext_idx(str, ext) << 6) | idx);
@@ -1424,6 +1428,7 @@ void user_io_init(const char *path, const char *xml)
 
 	is_minimig();
 	is_mac_scsi_family();
+	is_maciifx();
 	is_next();
 	is_sun_family();
 	is_hp9k_family();
@@ -1672,6 +1677,7 @@ void user_io_init(const char *path, const char *xml)
 		if (is_marty() && xml && isXmlName(xml) == 2) marty_mgl_premount();
 		if (is_pcfx() && xml && isXmlName(xml) == 2) pcfx_mgl_premount();
 		if (is_playdia() && xml && isXmlName(xml) == 2) playdia_mgl_premount();
+		if (is_maciifx()) maciifx_init();
 
 		// release reset
 		if (!is_minimig() && !is_st()) user_io_status_set("[0]", 0);
