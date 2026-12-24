@@ -39,6 +39,7 @@
 #include "support/xl1200/xl1200.h"
 #include "support/bebox/bebox.h"
 #include "support/bebox/bebox_enet.h"
+#include "support/maciifx/maciifx.h"
 #include "support/skinkmax/skinkmax.h"
 #include "support/skinkmax/skinkmax_enet.h"
 #include "support/skinkmax/skinkmax_share.h"
