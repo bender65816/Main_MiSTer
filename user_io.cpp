@@ -1310,6 +1310,7 @@ void user_io_init(const char *path, const char *xml)
 	bebox_enet_stop();
 	skinkmax_enet_stop();
 	skinkmax_share_stop();
+	pentium_enet_stop();
 
 	// we need to set the directory to where the XML file (MRA) is
 	// not the RBF. The RBF will be in arcade, which the user shouldn't
@@ -1428,6 +1429,7 @@ void user_io_init(const char *path, const char *xml)
 	is_xl1200();
 	is_bebox();
 	is_skinkmax();
+	is_pentium_pc();
 	is_marty();
 	is_pcfx();
 	is_playdia();
@@ -1526,6 +1528,7 @@ void user_io_init(const char *path, const char *xml)
 					skinkmax_enet_start();
 					skinkmax_share_start();
 				}
+				if (is_pentium_pc()) pentium_enet_start();
 
 				if (xml && isXmlName(xml) == 1)
 				{
