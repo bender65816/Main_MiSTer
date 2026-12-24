@@ -2785,6 +2785,7 @@ void HandleUI(void)
 						if (is_marty() && (ioctl_index == MARTY_SLOT_CARD)) fs_Options |= SCANO_SAVES;
 						if (is_pcfx() && (ioctl_index != PCFX_SLOT_CD)) fs_Options |= SCANO_SAVES;
 						if (is_nuon() && (ioctl_index != NUON_SLOT_DISC)) fs_Options |= SCANO_SAVES;
+						if (is_bebox() && (ioctl_index == BEBOX_NVRAM_SLOT)) fs_Options |= SCANO_SAVES;
 
 						if ((is_saturn() && !(fs_Options & SCANO_SAVES)) || is_pce() || is_megacd() || is_3do() || is_x86() || is_pcat286() || is_cdi() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_neogeo() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD) || (is_nuon() && ioctl_index == NUON_SLOT_DISC))
 						{
@@ -3189,6 +3190,10 @@ void HandleUI(void)
 			else if (is_nuon())
 			{
 				nuon_set_image(ioctl_index, selPath);
+			}
+			else if (is_bebox() && ioctl_index == BEBOX_NVRAM_SLOT)
+			{
+				bebox_mount_nvram(selPath);
 			}
 			else
 			{

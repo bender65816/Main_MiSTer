@@ -786,6 +786,10 @@ static void parse_config()
 					{
 						nuon_set_image(idx, str);
 					}
+					else if (is_bebox() && idx == BEBOX_NVRAM_SLOT)
+					{
+						bebox_remember_nvram(str);
+					}
 					else
 					{
 						if (!is_c128()) user_io_set_index((user_io_ext_idx(str, ext) << 6) | idx);
@@ -1577,6 +1581,7 @@ void user_io_init(const char *path, const char *xml)
 					if (is_videobrain()) videobrain_init();
 					if (is_pcfx()) pcfx_init();
 					if (is_nuon()) nuon_init();
+					if (is_bebox()) bebox_init();
 
 					if (!strlen(path) || !user_io_file_tx(path, 0, 0, 0, 1))
 					{
