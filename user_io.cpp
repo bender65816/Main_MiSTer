@@ -2177,6 +2177,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 				if (ret) ret = decalpha_mount_hook(index, name, &sd_image[index], &writable);
 			if (ret) ret = next_mount_hook(index, name, &sd_image[index], &writable);
 				if (ret) ret = a3_mount_hook(index, name, &sd_image[index], &writable);
+				if (ret) ret = pentium_mount_hook(index, name, &sd_image[index], &writable);
 
 				// Falcon SCSI slots: image registration, CD cue/bin translation (support/falcon)
 				if (ret) ret = falcon_scsi_mount_hook(index, name, &sd_image[index], &writable);
@@ -2209,6 +2210,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 		decalpha_unmount(index);
 		next_unmount(index);
 		a3_unmount(index);
+		pentium_unmount(index);
 		falcon_scsi_unmount(index);
 		st_fdd_unmount(index);
 	}
