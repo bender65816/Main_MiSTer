@@ -428,47 +428,204 @@ int pentium_cdrom_mount(int index, const char *name)
 	return r;
 }
 
-static void toc_entry(uint8_t *e, int ctl, int trk, uint32_t lba)
+static void put_msf_or_lba(uint8_t *d, int msf, uint32_t lba, uint32_t msf_off = 150)
 {
-	uint32_t a = lba + 150;
-	e[0] = (uint8_t)ctl;
-	e[1] = (uint8_t)trk;
-	e[2] = (uint8_t)(a / 4500);
-	e[3] = (uint8_t)(a / 75 % 60);
-	e[4] = (uint8_t)(a % 75);
-	e[5] = (uint8_t)(lba >> 16);
-	e[6] = (uint8_t)(lba >> 8);
-	e[7] = (uint8_t)lba;
-}
-
-static void build_toc_page(uint8_t *toc_page)
-{
-	memset(toc_page, 0, 1024);
-	int n = 0;
-	if (cd.active)
+	if (msf)
 	{
-		for (int i = 0; i < cd.toc.last && i < 99; i++, n++)
-			toc_entry(toc_page + 8 + 8 * n, cd.toc.tracks[i].type == TT_CDDA ? 0x10 : 0x14,
-			          i + 1, (uint32_t)cd.toc.tracks[i].start);
-		if (n == 0) return;
-		toc_entry(toc_page + 8 + 8 * n,
-		          cd.toc.tracks[n - 1].type == TT_CDDA ? 0x10 : 0x14, 0xAA,
-		          (uint32_t)cd.toc.end);
-	}
-	else if (flat_sectors)
-	{
-		toc_entry(toc_page + 8, 0x14, 1, 0);
-		toc_entry(toc_page + 16, 0x14, 0xAA, flat_sectors);
-		n = 1;
+		uint32_t a = lba + msf_off;
+		d[0] = 0;
+		d[1] = (uint8_t)(a / 4500);
+		d[2] = (uint8_t)(a / 75 % 60);
+		d[3] = (uint8_t)(a % 75);
 	}
 	else
 	{
-		return;
+		d[0] = (uint8_t)(lba >> 24);
+		d[1] = (uint8_t)(lba >> 16);
+		d[2] = (uint8_t)(lba >> 8);
+		d[3] = (uint8_t)lba;
 	}
-	toc_page[0] = 1;
-	toc_page[1] = (uint8_t)n;
-	toc_page[2] = (uint8_t)(n + 1);
-	toc_page[3] = 1;
+}
+
+static int toc_track_count(void)
+{
+	if (cd.active)
+	{
+		int n = cd.toc.last;
+		if (n > 99) n = 99;
+		return n;
+	}
+	return flat_sectors ? 1 : 0;
+}
+
+static void toc_get_track(int idx, int *ctl_out, uint32_t *start_out, uint32_t *end_out)
+{
+	int n = toc_track_count();
+	if (cd.active && n > 0)
+	{
+		if (idx >= n)
+		{
+			*ctl_out   = (cd.toc.tracks[n - 1].type == TT_CDDA) ? 0x10 : 0x14;
+			*start_out = (uint32_t)cd.toc.end;
+			*end_out   = (uint32_t)cd.toc.end;
+		}
+		else
+		{
+			*ctl_out   = (cd.toc.tracks[idx].type == TT_CDDA) ? 0x10 : 0x14;
+			*start_out = (uint32_t)cd.toc.tracks[idx].start;
+			*end_out   = (idx + 1 < n) ? (uint32_t)cd.toc.tracks[idx + 1].start : (uint32_t)cd.toc.end;
+		}
+	}
+	else
+	{
+		*ctl_out   = 0x14;
+		*start_out = (idx >= 1) ? flat_sectors : 0;
+		*end_out   = flat_sectors;
+	}
+}
+
+static void build_atapi_toc_win(uint32_t cmd_lba, uint8_t *buf, int sz)
+{
+	uint8_t page[1024];
+	memset(page, 0, sizeof(page));
+
+	int sub       = (int)(cmd_lba & 1u);
+	int start_trk = (int)((cmd_lba >> 1) & 0xFFu);
+	int tfmt      = (int)((cmd_lba >> 9) & 0x03u);
+	int msf       = (int)((cmd_lba >> 11) & 0x01u);
+	int n         = toc_track_count();
+	uint16_t words = 0;
+
+	if (n <= 0)
+	{
+		words = 0xFFFFu;
+	}
+	else if (tfmt == 1)
+	{
+		int ctl = 0x14;
+		uint32_t st = 0, en = 0;
+		toc_get_track(0, &ctl, &st, &en);
+		page[0] = 0;
+		page[1] = 10;
+		page[2] = 1;
+		page[3] = 1;
+		page[5] = (uint8_t)ctl;
+		page[6] = 1;
+		put_msf_or_lba(page + 8, msf, st);
+		words = 6;
+	}
+	else if (start_trk != 0xAA && start_trk > n)
+	{
+		words = 0xFFFFu;
+	}
+	else
+	{
+		int sidx = (start_trk == 0xAA) ? n : ((start_trk <= 1) ? 0 : (start_trk - 1));
+		int cnt  = 0;
+		for (int i = sidx; i <= n; i++, cnt++)
+		{
+			int ctl = 0x14;
+			uint32_t st = 0, en = 0;
+			toc_get_track(i, &ctl, &st, &en);
+			uint8_t *d = page + 4 + cnt * 8;
+			d[1] = (uint8_t)ctl;
+			d[2] = (uint8_t)((i == n) ? 0xAA : (i + 1));
+			put_msf_or_lba(d + 4, msf, st);
+		}
+		uint16_t dlen = (uint16_t)(2 + cnt * 8);
+		page[0] = (uint8_t)(dlen >> 8);
+		page[1] = (uint8_t)dlen;
+		page[2] = 1;
+		page[3] = (uint8_t)n;
+		words   = (uint16_t)((4 + cnt * 8) / 2);
+	}
+
+	page[1020] = (uint8_t)words;
+	page[1021] = (uint8_t)(words >> 8);
+	page[1022] = 0x5A;
+	page[1023] = 0xA5;
+
+	int off = sub * 512;
+	int copy_len = 1024 - off;
+	if (copy_len > sz) copy_len = sz;
+	if (copy_len > 0) memcpy(buf, page + off, (size_t)copy_len);
+}
+
+static void build_atapi_subq_win(uint32_t cmd_lba, uint8_t *buf)
+{
+	uint32_t disc_lba = cmd_lba & 0xFFFFFFu;
+	int fmt01         = (int)((cmd_lba >> 24) & 1u);
+	int msf           = (int)((cmd_lba >> 25) & 1u);
+	int subq_en       = (int)((cmd_lba >> 26) & 1u);
+
+	int n        = toc_track_count();
+	int cur_trk  = 1;
+	int cur_ctl  = 0x14;
+	uint32_t t_st = 0;
+	for (int i = 0; i < n; i++)
+	{
+		int ctl = 0x14;
+		uint32_t st = 0, en = 0;
+		toc_get_track(i, &ctl, &st, &en);
+		if (disc_lba >= st)
+		{
+			cur_trk = i + 1;
+			cur_ctl = ctl;
+			t_st    = st;
+		}
+	}
+
+	uint16_t words = 2;
+	if (subq_en)
+	{
+		buf[3] = fmt01 ? 0x0C : 0x14;
+		if (fmt01)
+		{
+			uint32_t rel_lba = (disc_lba >= t_st) ? (disc_lba - t_st) : 0;
+			buf[4] = 0x01;
+			buf[5] = (uint8_t)cur_ctl;
+			buf[6] = (uint8_t)cur_trk;
+			buf[7] = 0x01;
+			put_msf_or_lba(buf + 8, msf, disc_lba, 150);
+			put_msf_or_lba(buf + 12, msf, rel_lba, 0);
+			words = 8;
+		}
+		else
+		{
+			words = 12;
+		}
+	}
+	buf[508] = (uint8_t)words;
+	buf[509] = (uint8_t)(words >> 8);
+	buf[510] = 0x5A;
+	buf[511] = 0xA5;
+}
+
+static void build_atapi_trk_win(uint32_t cmd_lba, uint8_t *buf)
+{
+	int end_trk   = (int)(cmd_lba & 0xFFu);
+	int start_trk = (int)((cmd_lba >> 8) & 0xFFu);
+	int n         = toc_track_count();
+
+	uint32_t st_lba = 0, end_lba = 0;
+	if (n > 0 && start_trk >= 1 && start_trk <= n)
+	{
+		int ctl = 0;
+		uint32_t dummy = 0;
+		toc_get_track(start_trk - 1, &ctl, &st_lba, &dummy);
+		int eidx = (end_trk <= 0 || end_trk > n) ? n : end_trk;
+		toc_get_track(eidx, &ctl, &end_lba, &dummy);
+	}
+	uint32_t blk5 = st_lba * 5u;
+
+	buf[0]  = (uint8_t)st_lba;        buf[1]  = (uint8_t)(st_lba >> 8);
+	buf[2]  = (uint8_t)(st_lba >> 16); buf[3]  = (uint8_t)(st_lba >> 24);
+	buf[4]  = (uint8_t)end_lba;       buf[5]  = (uint8_t)(end_lba >> 8);
+	buf[6]  = (uint8_t)(end_lba >> 16); buf[7] = (uint8_t)(end_lba >> 24);
+	buf[8]  = (uint8_t)blk5;          buf[9]  = (uint8_t)(blk5 >> 8);
+	buf[10] = (uint8_t)(blk5 >> 16);  buf[11] = (uint8_t)(blk5 >> 24);
+	buf[510] = 0x5A;
+	buf[511] = 0xA5;
 }
 
 static int audio_frame(uint32_t disc_lba)
@@ -517,15 +674,14 @@ int pentium_cdrom_window(int index, uint64_t lba, uint8_t *buf, int sz)
 	memset(buf, 0, (size_t)sz);
 	if (lba >= PENTIUM_CDROM_TOC_BLK)
 	{
-		uint64_t byte_off = (lba - PENTIUM_CDROM_TOC_BLK) * 512ULL;
-		if (byte_off < 1024ULL)
-		{
-			uint8_t toc_page[1024];
-			build_toc_page(toc_page);
-			int copy_len = (int)(1024ULL - byte_off);
-			if (copy_len > sz) copy_len = sz;
-			memcpy(buf, toc_page + byte_off, (size_t)copy_len);
-		}
+		uint32_t cmd = (uint32_t)lba;
+		uint32_t op  = (cmd >> 28) & 0x0Fu;
+		if (op == 0x0Cu)
+			build_atapi_toc_win(cmd, buf, sz);
+		else if (op == 0x0Du && sz >= 512)
+			build_atapi_subq_win(cmd, buf);
+		else if (op == 0x0Eu && sz >= 512)
+			build_atapi_trk_win(cmd, buf);
 		return 1;
 	}
 	uint64_t off = (lba - PENTIUM_CDROM_AUDIO_BLK) * 512ULL;
