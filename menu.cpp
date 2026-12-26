@@ -2770,8 +2770,10 @@ void HandleUI(void)
 						if (is_saturn() && (ioctl_index == 1)) fs_Options |= SCANO_SAVES;
 						if (is_marty() && (ioctl_index == MARTY_SLOT_CARD)) fs_Options |= SCANO_SAVES;
 						if (is_pcfx() && (ioctl_index != PCFX_SLOT_CD)) fs_Options |= SCANO_SAVES;
+						if (is_bebox() && (ioctl_index == BEBOX_NVRAM_SLOT)) fs_Options |= SCANO_SAVES;
+						if (is_maciifx() && (ioctl_index == MACIIFX_NVRAM_SLOT)) fs_Options |= SCANO_SAVES;
 
-						if ((is_saturn() && !(fs_Options & SCANO_SAVES)) || is_pce() || is_megacd() || is_3do() || is_x86() || is_pcat286() || is_cdi() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_neogeo() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD))
+						if ((is_saturn() && !(fs_Options & SCANO_SAVES)) || is_pce() || is_megacd() || is_3do() || is_x86() || is_pcat286() || is_cdi() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_neogeo() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD))
 						{
 							//look for CHD too
 							if (!strcasestr(ext, "CHD"))
@@ -3163,6 +3165,18 @@ void HandleUI(void)
 			else if (is_pcfx())
 			{
 				pcfx_set_image(ioctl_index, selPath);
+			}
+			else if (is_playdia())
+			{
+				playdia_set_image(ioctl_index, selPath);
+			}
+			else if (is_bebox() && ioctl_index == BEBOX_NVRAM_SLOT)
+			{
+				bebox_mount_nvram(selPath);
+			}
+			else if (is_maciifx() && ioctl_index == MACIIFX_NVRAM_SLOT)
+			{
+				maciifx_mount_nvram(selPath);
 			}
 			else
 			{
@@ -6483,7 +6497,7 @@ void HandleUI(void)
 				char type = flist_SelectedItem()->de.d_type;
 				memcpy(name, flist_SelectedItem()->de.d_name, sizeof(name));
 
-				if ((fs_Options & SCANO_UMOUNT) && (is_megacd() || is_pce() || is_cdi() || is_neogeo() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_saturn() || is_3do() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD)) && type == DT_DIR && strcmp(flist_SelectedItem()->de.d_name, ".."))
+				if ((fs_Options & SCANO_UMOUNT) && (is_megacd() || is_pce() || is_cdi() || is_neogeo() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_saturn() || is_3do() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD)) && type == DT_DIR && strcmp(flist_SelectedItem()->de.d_name, ".."))
 				{
 					int len = strlen(selPath);
 					strcat(selPath, "/");
@@ -9508,7 +9522,9 @@ int menu_lightgun_cb(int idx, uint16_t type, uint16_t code, int value)
 	if (type == EV_ABS)
 	{
 		if (code == 0 && value) gun_x = value;
-		if (code == 1 && value != 1023) gun_y = value;
+		// Wiimote positions are now normalised sensor-bar coordinates; the
+		// input path filters missing tracking before calling this callback.
+		if (code == 1 && (value != 1023 || input[idx].quirk == QUIRK_WIIMOTE)) gun_y = value;
 	}
 
 	if (type == EV_KEY)

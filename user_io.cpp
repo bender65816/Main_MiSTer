@@ -755,7 +755,7 @@ static void parse_config()
 				substrcpy(ext, p, 1);
 				while (strlen(ext) % 3) strcat(ext, " ");
 
-				if (FileLoadConfig(str, str, sizeof(str)) && str[0])
+				if ((FileLoadConfig(str, str, sizeof(str)) && str[0]) || (is_mac_scsi_family() && mac_default_image(p[2] - '0', ext, str, sizeof(str))))
 				{
 					int idx = p[2] - '0';
 					StoreIdx_S(idx, str);
@@ -781,6 +781,14 @@ static void parse_config()
 					else if (is_pcfx())
 					{
 						pcfx_set_image(idx, str);
+					}
+					else if (is_bebox() && idx == BEBOX_NVRAM_SLOT)
+					{
+						bebox_remember_nvram(str);
+					}
+					else if (is_maciifx() && idx == MACIIFX_NVRAM_SLOT)
+					{
+						maciifx_remember_nvram(str);
 					}
 					else
 					{
@@ -1308,6 +1316,9 @@ void user_io_init(const char *path, const char *xml)
 	decalpha_enet_stop();
 	xl1200_enet_stop();
 	bebox_enet_stop();
+	skinkmax_enet_stop();
+	skinkmax_share_stop();
+	pentium_enet_stop();
 
 	// we need to set the directory to where the XML file (MRA) is
 	// not the RBF. The RBF will be in arcade, which the user shouldn't
@@ -1417,6 +1428,7 @@ void user_io_init(const char *path, const char *xml)
 
 	is_minimig();
 	is_mac_scsi_family();
+	is_maciifx();
 	is_next();
 	is_sun_family();
 	is_hp9k_family();
@@ -1425,8 +1437,11 @@ void user_io_init(const char *path, const char *xml)
 	is_decalpha();
 	is_xl1200();
 	is_bebox();
+	is_skinkmax();
+	is_pentium_pc();
 	is_marty();
 	is_pcfx();
+	is_playdia();
 	is_apple3();
 	is_pc88();
 	is_st();
@@ -1517,6 +1532,12 @@ void user_io_init(const char *path, const char *xml)
 				if (is_decalpha()) decalpha_enet_start();
 				if (is_xl1200()) xl1200_enet_start();
 				if (is_bebox()) bebox_enet_start();
+				if (is_skinkmax())
+				{
+					skinkmax_enet_start();
+					skinkmax_share_start();
+				}
+				if (is_pentium_pc()) pentium_enet_start();
 
 				if (xml && isXmlName(xml) == 1)
 				{
@@ -1555,6 +1576,7 @@ void user_io_init(const char *path, const char *xml)
 					if (is_marty()) marty_init();
 					if (is_videobrain()) videobrain_init();
 					if (is_pcfx()) pcfx_init();
+					if (is_bebox()) bebox_init();
 
 					if (!strlen(path) || !user_io_file_tx(path, 0, 0, 0, 1))
 					{
@@ -1654,6 +1676,8 @@ void user_io_init(const char *path, const char *xml)
 		user_io_send_rtc(3);
 		if (is_marty() && xml && isXmlName(xml) == 2) marty_mgl_premount();
 		if (is_pcfx() && xml && isXmlName(xml) == 2) pcfx_mgl_premount();
+		if (is_playdia() && xml && isXmlName(xml) == 2) playdia_mgl_premount();
+		if (is_maciifx()) maciifx_init();
 
 		// release reset
 		if (!is_minimig() && !is_st()) user_io_status_set("[0]", 0);
@@ -2164,6 +2188,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 				if (ret) ret = decalpha_mount_hook(index, name, &sd_image[index], &writable);
 			if (ret) ret = next_mount_hook(index, name, &sd_image[index], &writable);
 				if (ret) ret = a3_mount_hook(index, name, &sd_image[index], &writable);
+				if (ret) ret = pentium_mount_hook(index, name, &sd_image[index], &writable);
 
 				// Falcon SCSI slots: image registration, CD cue/bin translation (support/falcon)
 				if (ret) ret = falcon_scsi_mount_hook(index, name, &sd_image[index], &writable);
@@ -2196,6 +2221,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 		decalpha_unmount(index);
 		next_unmount(index);
 		a3_unmount(index);
+		pentium_unmount(index);
 		falcon_scsi_unmount(index);
 		st_fdd_unmount(index);
 	}
