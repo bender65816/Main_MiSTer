@@ -46,6 +46,7 @@ int pentium_mount_hook(int index, const char *name, fileTYPE *f, int *writable)
 		FileClose(f);
 		return 0;
 	}
+	else *writable = 0;
 	return 1;
 }
 
