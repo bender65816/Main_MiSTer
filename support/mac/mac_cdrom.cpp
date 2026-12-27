@@ -3,7 +3,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
+#include <dirent.h>
 
 #include "../../file_io.h"
 #include "../../user_io.h"
@@ -24,6 +26,7 @@ struct mac_cdrom_state
 	int      hunknum;
 
 	int      trk;          // index of the served data track in toc.tracks[]
+	int      multi_data;   // >1 data tracks: serve all data tracks in disc-LBA space
 	uint32_t data_soff;    // user-data byte offset inside the data track's raw sector
 	uint64_t sectors;      // virtual 2048-byte sector count (data track length)
 
@@ -121,8 +124,19 @@ static void log_toc(const char *src)
 static int finish_mount(const char *src)
 {
 	cd.trk = -1;
+	int data_tracks = 0;
+	int last_data_end = 0;
 	for (int i = 0; i < cd.toc.last; i++)
-		if (cd.toc.tracks[i].type != TT_CDDA) { cd.trk = i; break; }
+	{
+		if (cd.toc.tracks[i].type != TT_CDDA)
+		{
+			if (cd.trk < 0) cd.trk = i;
+			if (cd.toc.tracks[i].end > last_data_end)
+				last_data_end = cd.toc.tracks[i].end;
+			data_tracks++;
+		}
+	}
+	cd.multi_data = (data_tracks > 1);
 	if (cd.trk < 0)
 	{
 		// Audio-only disc: still a valid mount (the core CHECKs data READs).
@@ -134,7 +148,8 @@ static int finish_mount(const char *src)
 	{
 		cd.data_soff = layout_data_off(cd.toc.tracks[cd.trk].type == TT_MODE2,
 		                               cd.toc.tracks[cd.trk].sector_size);
-		cd.sectors   = (uint64_t)(cd.toc.tracks[cd.trk].end - cd.toc.tracks[cd.trk].start);
+		cd.sectors   = cd.multi_data ? (uint64_t)last_data_end
+		                             : (uint64_t)(cd.toc.tracks[cd.trk].end - cd.toc.tracks[cd.trk].start);
 	}
 	cd.aframe_lba = -1;
 	build_toc_blob();
@@ -169,6 +184,14 @@ static int mount_chd(const char *name)
 }
 
 // ---- cue + bin ------------------
+
+static const char *cue_file_basename(const char *s)
+{
+	const char *bn = s;
+	for (; *s; s++)
+		if (*s == '/' || *s == '\\') bn = s + 1;
+	return bn;
+}
 
 static uint32_t msf_field(const char *line)
 {
@@ -224,10 +247,17 @@ static int mount_cue(const char *name)
 				bad = 1; break;
 			}
 			*q2 = 0;
+			const char *bn = cue_file_basename(q1 + 1);
+			if (!*bn)
+			{
+				printf("Mac CD: cue FILE empty basename\n");
+				bad = 1; break;
+			}
 			strncpy(fpath, name, sizeof(fpath) - 1);
+			fpath[sizeof(fpath) - 1] = 0;
 			char *slash = strrchr(fpath, '/');
-			if (slash) strncpy(slash + 1, q1 + 1, sizeof(fpath) - (slash - fpath) - 2);
-			else       strncpy(fpath, q1 + 1, sizeof(fpath) - 1);
+			if (slash) snprintf(slash + 1, sizeof(fpath) - (size_t)(slash + 1 - fpath), "%s", bn);
+			else       snprintf(fpath, sizeof(fpath), "%s", bn);
 			fsize = 0;
 			prev_in_file = -1;
 		}
@@ -377,6 +407,80 @@ static int mount_raw(const char *name)
 
 // ---- entry points ------------------------------------------------------------
 
+static int cue_references_bin(const char *cue_rel, const char *bin_base)
+{
+	fileTYPE cue = {};
+	if (!FileOpen(&cue, cue_rel)) return 0;
+	int sz = cue.size > 65535 ? 65535 : (int)cue.size;
+	char *txt = (char *)malloc(sz + 1);
+	if (!txt) { FileClose(&cue); return 0; }
+	FileReadAdv(&cue, txt, sz);
+	FileClose(&cue);
+	txt[sz] = 0;
+
+	int hit = 0;
+	char *line = strtok(txt, "\r\n");
+	while (line)
+	{
+		while (*line == ' ' || *line == '\t') line++;
+		if (!strncasecmp(line, "FILE", 4))
+		{
+			char *q1 = strchr(line, '"');
+			char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+			if (q1 && q2 && (q2 - q1) > 1)
+			{
+				*q2 = 0;
+				if (!strcasecmp(cue_file_basename(q1 + 1), bin_base)) { hit = 1; break; }
+			}
+		}
+		line = strtok(NULL, "\r\n");
+	}
+	free(txt);
+	return hit;
+}
+
+static int find_cue_for_bin(const char *bin_name, char *cue_out, size_t cue_sz)
+{
+	int len = (int)strlen(bin_name);
+	if (len <= 4 || strcasecmp(bin_name + len - 4, ".bin")) return 0;
+
+	// Fast path: <stem>.cue next to <stem>.bin.
+	if ((size_t)len < cue_sz)
+	{
+		memcpy(cue_out, bin_name, (size_t)(len - 4));
+		memcpy(cue_out + len - 4, ".cue", 5);
+		if (cue_references_bin(cue_out, cue_file_basename(bin_name))) return 1;
+	}
+
+	// Fallback: scan sibling .cue files in the same directory.
+	char dir[1024] = {};
+	const char *slash = strrchr(bin_name, '/');
+	if (slash)
+	{
+		size_t dlen = (size_t)(slash - bin_name);
+		if (dlen >= sizeof(dir)) return 0;
+		memcpy(dir, bin_name, dlen);
+		dir[dlen] = 0;
+	}
+	const char *bin_base = cue_file_basename(bin_name);
+	DIR *d = opendir(getFullPath(dir));
+	if (!d) return 0;
+
+	int found = 0;
+	struct dirent *de;
+	while ((de = readdir(d)))
+	{
+		if (de->d_name[0] == '.') continue;
+		size_t nlen = strlen(de->d_name);
+		if (nlen <= 4 || strcasecmp(de->d_name + nlen - 4, ".cue")) continue;
+		if (dir[0]) snprintf(cue_out, cue_sz, "%s/%s", dir, de->d_name);
+		else        snprintf(cue_out, cue_sz, "%s", de->d_name);
+		if (cue_references_bin(cue_out, bin_base)) { found = 1; break; }
+	}
+	closedir(d);
+	return found;
+}
+
 int mac_cdrom_mount(int index, const char *name)
 {
 	if (index != mac_cdrom_slot()) return MAC_CDROM_PASSTHRU;
@@ -384,8 +488,18 @@ int mac_cdrom_mount(int index, const char *name)
 
 	int len = strlen(name);
 	int r;
+	char cue_path[1024];
 	if (len > 4 && !strcasecmp(name + len - 4, ".chd"))      r = mount_chd(name);
 	else if (len > 4 && !strcasecmp(name + len - 4, ".cue")) r = mount_cue(name);
+	else if (find_cue_for_bin(name, cue_path, sizeof(cue_path)))
+	{
+		r = mount_cue(cue_path);
+		if (r != MAC_CDROM_HANDLED)
+		{
+			mac_cdrom_unmount(index);
+			r = mount_raw(name);
+		}
+	}
 	else                                                     r = mount_raw(name);
 
 	if (r == MAC_CDROM_HANDLED) cd.active = 1;
@@ -506,7 +620,7 @@ void mac_cdrom_fill(int index, uint64_t lba, uint8_t *buf, int sz)
 	{
 		if (lba < MAC_CDROM_AUDIO_BLK && !mac_cd_read_keeps_audio()) mac_cd_play_stop(P());
 
-		if (lba < MAC_CDROM_AUDIO_BLK && !cd.is_chd && cd.trk >= 0 &&
+		if (lba < MAC_CDROM_AUDIO_BLK && !cd.is_chd && !cd.multi_data && cd.trk >= 0 &&
 		    cd.toc.tracks[cd.trk].sector_size == 2048 && cd.data_soff == 0)
 		{
 			cd_track_t *k = &cd.toc.tracks[cd.trk];
@@ -536,19 +650,41 @@ void mac_cdrom_fill(int index, uint64_t lba, uint8_t *buf, int sz)
 		// Audio-only disc: no data track exists, so there is nothing to serve
 		if (cd.trk < 0) break;
 
-		cd_track_t *k = &cd.toc.tracks[cd.trk];
+		cd_track_t *k = NULL;
+		uint32_t soff = cd.data_soff;
+		int frame_lba = 0;
+		if (!cd.multi_data)
+		{
+			k = &cd.toc.tracks[cd.trk];
+			frame_lba = (int)cd_lba + k->start + k->offset;
+		}
+		else
+		{
+			for (int i = 0; i < cd.toc.last; i++)
+			{
+				if (cd.toc.tracks[i].type != TT_CDDA &&
+				    (int)cd_lba >= cd.toc.tracks[i].start &&
+				    (int)cd_lba <  cd.toc.tracks[i].end)
+				{
+					k = &cd.toc.tracks[i];
+					soff = layout_data_off(k->type == TT_MODE2, k->sector_size);
+					frame_lba = (int)cd_lba + k->offset;
+					break;
+				}
+			}
+		}
+		if (!k) continue;
+
 		if (cd.is_chd)
 		{
-			int chd_lba = (int)cd_lba + k->start + k->offset;
-			if (mister_chd_read_sector(cd.toc.chd_f, chd_lba, 0, cd.data_soff + off,
+			if (mister_chd_read_sector(cd.toc.chd_f, frame_lba, 0, soff + off,
 			                           512, buf + pos, cd.hunkbuf, &cd.hunknum) != CHDERR_NONE)
 				memset(buf + pos, 0, 512);
 		}
 		else
 		{
 			diskled_on();
-			uint64_t src_frame = (uint64_t)((int)cd_lba + k->start + k->offset);
-			if (FileSeek(&k->f, src_frame * k->sector_size + cd.data_soff + off, SEEK_SET))
+			if (FileSeek(&k->f, (uint64_t)frame_lba * k->sector_size + soff + off, SEEK_SET))
 				FileReadAdv(&k->f, buf + pos, 512);
 		}
 	}
