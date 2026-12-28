@@ -31,19 +31,22 @@ static size_t     g_dc42_len[16] = {};  // 400K (409600) or 800K (819200) DC42 p
 
 static int eqi(const char *a, const char *b) { return a && b && !strcasecmp(a, b); }
 
-// Which Apple II family core is running: 0 = none, 1 = Apple IIgs, 2 = Apple //e.
+// Which Apple II host is running: 0 = none, 1 = Apple IIgs, 2 = Apple //e,
+// 3 = Mac LC, whose Apple IIe card has the same WOZ engine.
 static int a2_core_kind(void)
 {
 	const char *n = user_io_get_core_name();
 	if (!n) return 0;
 	if (!strcasecmp(n, "Apple-IIgs")) return 1;
 	if (!strcasecmp(n, "Apple-II") && user_io_a2_woz_enabled()) return 2;  // checks confstr to work out if it's an older core build (needing legacy path)
+	if (!strcasecmp(n, "MacLC") || !strcasecmp(user_io_get_core_name(1), "MacLC")) return 3;
 	return 0;
 }
 
 // Slot kinds: 0 = hard disk; 1 = 3.5"; 2 = 5.25". -1 = not a slot we handle.
 //   Apple IIgs (Apple-IIgs.sv): S0,S1,S7,S8 = hard disk; S2,S5 = 3.5"; S3,S6 = 5.25".
 //   Apple //e  (Apple-II.sv):   S0,S2 = 5.25" (Disk II drives 1/2); S1 = hard disk.
+//   Mac LC     (MacLC.sv):      S8,S9 = 5.25" (IIe card drives 1/2); the rest are the Mac's.
 // The //e core's Disk II is the same WOZ engine as the IIgs's, so its floppy
 // slots get the same treatment: native WOZ passed through, everything else
 // converted to WOZ in memory.
@@ -58,6 +61,9 @@ static int slot_kind(int index)
 	case 2:
 		if (index == 1) return 0;                 // HDD (slot 7)
 		if (index == 0 || index == 2) return 2;   // 5.25" drive 1 / drive 2
+		return -1;
+	case 3:
+		if (index == 8 || index == 9) return 2;   // IIe card 5.25" drives
 		return -1;
 	default:
 		return -1;
@@ -310,7 +316,8 @@ int iigs_mount(int index, const char *name, fileTYPE *f, int *out_writable)
 			       order_525 == A2_ORDER_PRODOS ? "ProDOS" : "DOS");
 		}
 	}
-	if (!FileCanWrite(name)) wb_ok = 0;
+	// Mac LC: converted images stay read-only until write-back is verified there.
+	if (a2_core_kind() == 3 || !FileCanWrite(name)) wb_ok = 0;
 	uint8_t *dc42_mirror = NULL;
 	if (wb_ok && wb_dc42_len) {
 		dc42_mirror = (uint8_t *)malloc(wb_dc42_len);

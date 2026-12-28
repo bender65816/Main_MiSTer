@@ -1537,7 +1537,11 @@ void user_io_init(const char *path, const char *xml)
 					skinkmax_enet_start();
 					skinkmax_share_start();
 				}
-				if (is_pentium_pc()) pentium_enet_start();
+				if (is_pentium_pc())
+				{
+					pentium_enet_start();
+					pentium_reset();
+				}
 
 				if (xml && isXmlName(xml) == 1)
 				{
@@ -2212,6 +2216,7 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 	{
 		FileClose(&sd_image[index]);
 		c64_closeGCR(index);
+		iigs_unmount(index);
 		mac_cdrom_unmount(index);
 		sun_unmount(index);
 		firebeat_unmount(index);
@@ -2289,7 +2294,11 @@ int user_io_file_mount(const char *name, unsigned char index, char pre, int pre_
 	DisableIO();
 
 	// notify core of possible sd image change
-	spi_uio_cmd8(UIO_SET_SDSTAT, (1 << index) | (writable ? 0 : 0x80));
+	// Slots 8 and up need the high byte: cut to 8 bits, the notice is 0, which
+	// hps_io takes as a mount of slot 0. Bit 7 stays the read-only flag.
+	const uint16_t sdstat = (1 << index) | (writable ? 0 : 0x80);
+	if (index < 8) spi_uio_cmd8(UIO_SET_SDSTAT, sdstat);
+	else spi_uio_cmd16(UIO_SET_SDSTAT, sdstat);
 	return ret ? 1 : 0;
 }
 
@@ -3135,6 +3144,7 @@ void user_io_send_buttons(char force)
 			if (is_pce()) pcecd_reset();
 			if (is_saturn()) saturn_reset();
 			if (is_x86() || is_pcxt() || is_pcat286()) x86_init();
+			if (is_pentium_pc()) pentium_reset();
 			if (is_st()) tos_reset(0);
 			if (is_3do()) p3do_reset();
 			ResetUART();
