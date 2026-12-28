@@ -15,6 +15,8 @@
 #include "mac_cdrom_resp.h"
 #include "mac_cdrom_play.h"
 
+static const uint32_t RAW_CACHE_FRAMES = 8;
+
 struct mac_cdrom_state
 {
 	int      active;       // MAC_CDROM_HANDLED mount live on this slot
@@ -31,6 +33,12 @@ struct mac_cdrom_state
 	uint64_t sectors;      // virtual 2048-byte sector count (data track length)
 
 	uint8_t  tocblob[MAC_CDROM_TOC_BLKS * 512];   // staged TOC blob (see mac_cdrom.h)
+
+	// 8-frame (18.8 KB) raw sector read-ahead cache for BIN/CUE data reads
+	uint8_t  rcache[RAW_CACHE_FRAMES * 2352];
+	int      rcache_trk;
+	int      rcache_base;
+	uint32_t rcache_cnt;
 
 	// one-frame audio cache: the RTL reads a 2352-byte frame as five
 	// 512-byte blocks; decode/seek once per frame, not per block
@@ -71,6 +79,7 @@ void mac_cdrom_unmount(int index)
 		if (cd.toc.tracks[i].f.opened()) FileClose(&cd.toc.tracks[i].f);
 	if (cd.hunkbuf) free(cd.hunkbuf);
 	memset(&cd, 0, sizeof(cd));
+	cd.rcache_trk = -1;
 	cd.aframe_lba = -1;
 	mac_cd_play_set_toc(P(), NULL);
 }
@@ -151,6 +160,8 @@ static int finish_mount(const char *src)
 		cd.sectors   = cd.multi_data ? (uint64_t)last_data_end
 		                             : (uint64_t)(cd.toc.tracks[cd.trk].end - cd.toc.tracks[cd.trk].start);
 	}
+	cd.rcache_trk = -1;
+	cd.rcache_cnt = 0;
 	cd.aframe_lba = -1;
 	build_toc_blob();
 	last_sectors = (uint32_t)cd.sectors;
@@ -199,6 +210,8 @@ static uint32_t msf_field(const char *line)
 	if (sscanf(line, "%*s %*d %d:%d:%d", &m, &s, &f) != 3) return 0;
 	return (uint32_t)(m * 60 + s) * 75 + f;
 }
+
+static int probe_pvd(fileTYPE *f, uint32_t sec_size, uint32_t off);
 
 static int mount_cue(const char *name)
 {
@@ -305,6 +318,17 @@ static int mount_cue(const char *name)
 				k->indexes[1]  = (int)index1;
 				k->index_num   = 2;
 				pending_pregap = 0;
+
+				// Aaru CUE dumps emit INDEX 00 00:00:00 / INDEX 01 00:02:00 on
+				// TRACK 01 even when file frame 0 is already disc LBA 0.
+				if (t->last == 0 && cur_type != TT_CDDA && file_base == 0 && synth == 0 &&
+				    index0 == 0 && index1 == 150 &&
+				    probe_pvd(&k->f, cur_ss, layout_data_off(cur_m2, cur_ss)))
+				{
+					k->start  = 0;
+					k->offset = 0;
+					k->pregap = 0;
+				}
 
 				// previous track in the same FILE ends where this one's gap begins
 				if (prev_in_file >= 0)
@@ -635,27 +659,38 @@ void mac_cdrom_fill(int index, uint64_t lba, uint8_t *buf, int sz)
 			return;
 		}
 	}
-	for (int pos = 0; pos < sz; pos += 512, lba++)
+	for (int pos = 0; pos < sz; )
 	{
-		// data-window reads = the guest genuinely reading (boot-repulse skip signal)
-		if (lba < MAC_CDROM_AUDIO_BLK) rp_data_reads++;
-		else break;
-
 		uint64_t byte_pos = lba * 512ULL;
 		uint64_t cd_lba   = byte_pos >> 11;
-		uint32_t off      = byte_pos & 2047;   // 512-blocks never straddle a sector
+		uint32_t off      = (uint32_t)(byte_pos & 2047ULL);
+		int      rem      = sz - pos;
+		int      chunk    = (int)(2048U - off);
+		if (chunk > rem) chunk = rem;
+		uint32_t blks     = (uint32_t)(chunk >> 9);
+
+		// data-window reads = the guest genuinely reading (boot-repulse skip signal)
+		if (lba < MAC_CDROM_AUDIO_BLK)
+		{
+			uint64_t max_b = MAC_CDROM_AUDIO_BLK - lba;
+			rp_data_reads += (max_b < blks) ? (uint32_t)max_b : blks;
+			if (max_b < blks) break;
+		}
+		else break;
 
 		if (cd_lba >= cd.sectors) break;      // past leadout: zeros
 
 		// Audio-only disc: no data track exists, so there is nothing to serve
 		if (cd.trk < 0) break;
 
+		int trk_idx   = -1;
 		cd_track_t *k = NULL;
 		uint32_t soff = cd.data_soff;
 		int frame_lba = 0;
 		if (!cd.multi_data)
 		{
-			k = &cd.toc.tracks[cd.trk];
+			trk_idx   = cd.trk;
+			k         = &cd.toc.tracks[trk_idx];
 			frame_lba = (int)cd_lba + k->start + k->offset;
 		}
 		else
@@ -666,27 +701,60 @@ void mac_cdrom_fill(int index, uint64_t lba, uint8_t *buf, int sz)
 				    (int)cd_lba >= cd.toc.tracks[i].start &&
 				    (int)cd_lba <  cd.toc.tracks[i].end)
 				{
-					k = &cd.toc.tracks[i];
-					soff = layout_data_off(k->type == TT_MODE2, k->sector_size);
+					trk_idx   = i;
+					k         = &cd.toc.tracks[i];
+					soff      = layout_data_off(k->type == TT_MODE2, k->sector_size);
 					frame_lba = (int)cd_lba + k->offset;
 					break;
 				}
 			}
 		}
-		if (!k) continue;
 
-		if (cd.is_chd)
+		if (k && frame_lba >= 0)
 		{
-			if (mister_chd_read_sector(cd.toc.chd_f, frame_lba, 0, soff + off,
-			                           512, buf + pos, cd.hunkbuf, &cd.hunknum) != CHDERR_NONE)
-				memset(buf + pos, 0, 512);
+			if (cd.is_chd)
+			{
+				if (mister_chd_read_sector(cd.toc.chd_f, frame_lba, 0, soff + off,
+				                           (uint32_t)chunk, buf + pos, cd.hunkbuf, &cd.hunknum) != CHDERR_NONE)
+					memset(buf + pos, 0, (size_t)chunk);
+			}
+			else if (k->sector_size > 0 && (uint32_t)k->sector_size <= 2352U)
+			{
+				uint32_t ss = (uint32_t)k->sector_size;
+				if (cd.rcache_trk != trk_idx || frame_lba < cd.rcache_base ||
+				    frame_lba >= cd.rcache_base + (int)cd.rcache_cnt)
+				{
+					cd.rcache_trk = -1;
+					cd.rcache_cnt = 0;
+					uint32_t max_fr = (uint32_t)(k->f.size / ss);
+					if ((uint32_t)frame_lba < max_fr)
+					{
+						uint32_t want = max_fr - (uint32_t)frame_lba;
+						if (want > RAW_CACHE_FRAMES) want = RAW_CACHE_FRAMES;
+						diskled_on();
+						if (FileSeek(&k->f, (uint64_t)(uint32_t)frame_lba * ss, SEEK_SET))
+						{
+							int got = FileReadAdv(&k->f, cd.rcache, (int)(want * ss));
+							if (got >= (int)ss)
+							{
+								cd.rcache_trk  = trk_idx;
+								cd.rcache_base = frame_lba;
+								cd.rcache_cnt  = (uint32_t)got / ss;
+							}
+						}
+					}
+				}
+				if (cd.rcache_trk == trk_idx && frame_lba >= cd.rcache_base &&
+				    frame_lba < cd.rcache_base + (int)cd.rcache_cnt)
+				{
+					uint32_t idx_in_cache = (uint32_t)(frame_lba - cd.rcache_base);
+					memcpy(buf + pos, cd.rcache + idx_in_cache * ss + soff + off, (size_t)chunk);
+				}
+			}
 		}
-		else
-		{
-			diskled_on();
-			if (FileSeek(&k->f, (uint64_t)frame_lba * k->sector_size + soff + off, SEEK_SET))
-				FileReadAdv(&k->f, buf + pos, 512);
-		}
+
+		pos += chunk;
+		lba += blks;
 	}
 }
 
