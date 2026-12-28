@@ -196,12 +196,84 @@ static int mount_chd(const char *name)
 
 // ---- cue + bin ------------------
 
+static const uint8_t cd_raw_sync[12] =
+	{ 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
+
 static const char *cue_file_basename(const char *s)
 {
 	const char *bn = s;
 	for (; *s; s++)
 		if (*s == '/' || *s == '\\') bn = s + 1;
 	return bn;
+}
+
+static int parse_cue_file_line(char *line, char *bn_out, size_t bn_sz)
+{
+	char *p = line + 4;
+	while (*p == ' ' || *p == '\t') p++;
+
+	const char *raw_name = NULL;
+	const char *tail     = NULL;
+	if (*p == '"')
+	{
+		char *q2 = strchr(p + 1, '"');
+		if (!q2 || (q2 - p) <= 1) return 0;
+		*q2 = 0;
+		raw_name = p + 1;
+		tail     = q2 + 1;
+	}
+	else
+	{
+		char *sp = p;
+		while (*sp && *sp != ' ' && *sp != '\t') sp++;
+		if (sp == p || !*sp) return 0;
+		*sp = 0;
+		raw_name = p;
+		tail     = sp + 1;
+	}
+	if (!strcasestr(tail, "BINARY") && !strcasestr(tail, "MOTOROLA")) return 0;
+
+	const char *bn = cue_file_basename(raw_name);
+	if (!*bn) return 0;
+	snprintf(bn_out, bn_sz, "%s", bn);
+	return 1;
+}
+
+static int open_cue_bin(fileTYPE *out, const char *cue_path, const char *bn)
+{
+	char fpath[1024] = {};
+	strncpy(fpath, cue_path, sizeof(fpath) - 1);
+	char *slash = strrchr(fpath, '/');
+	if (slash) snprintf(slash + 1, sizeof(fpath) - (size_t)(slash + 1 - fpath), "%s", bn);
+	else       snprintf(fpath, sizeof(fpath), "%s", bn);
+
+	if (FileOpen(out, fpath)) return 1;
+
+	// Case-insensitive directory fallback for DOS/Windows CUE sheets.
+	char dir_rel[1024] = {};
+	if (slash)
+	{
+		size_t dlen = (size_t)(slash - cue_path);
+		if (dlen < sizeof(dir_rel)) memcpy(dir_rel, cue_path, dlen);
+	}
+	DIR *d = opendir(getFullPath(dir_rel));
+	if (!d) return 0;
+
+	int ok = 0;
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL)
+	{
+		if (!strcasecmp(de->d_name, bn))
+		{
+			char cand[1024] = {};
+			if (dir_rel[0]) snprintf(cand, sizeof(cand), "%s/%s", dir_rel, de->d_name);
+			else            snprintf(cand, sizeof(cand), "%s", de->d_name);
+			ok = FileOpen(out, cand);
+			break;
+		}
+	}
+	closedir(d);
+	return ok;
 }
 
 static uint32_t msf_field(const char *line)
@@ -212,6 +284,32 @@ static uint32_t msf_field(const char *line)
 }
 
 static int probe_pvd(fileTYPE *f, uint32_t sec_size, uint32_t off);
+
+static int track1_frame0_is_lba0(fileTYPE *f, uint32_t sec_size, uint32_t off)
+{
+	// ECMA-130 raw 2352-byte data frame 0 carries sync + BCD MSF 00:02:00 when
+	// the file begins directly at disc LBA 0 (covers non-ISO9660 HFS/APM/BFS discs).
+	if (sec_size == 2352)
+	{
+		uint8_t hdr[16] = {};
+		if (FileSeek(f, 0, SEEK_SET) && FileReadAdv(f, hdr, sizeof(hdr)) == (int)sizeof(hdr))
+		{
+			if (!memcmp(hdr, cd_raw_sync, sizeof(cd_raw_sync)))
+				return (hdr[12] == 0x00 && hdr[13] == 0x02 && hdr[14] == 0x00);
+		}
+	}
+	if (probe_pvd(f, sec_size, off)) return 1;
+
+	// Non-ISO9660 cooked tracks: check Apple Driver Descriptor Map ("ER") or BFS superblock.
+	uint8_t blk0[560] = {};
+	if (FileSeek(f, off, SEEK_SET) && FileReadAdv(f, blk0, sizeof(blk0)) == (int)sizeof(blk0))
+	{
+		if (blk0[0] == 'E' && blk0[1] == 'R') return 1;
+		if (!memcmp(blk0 + 32, "BFS1", 4) || !memcmp(blk0 + 32, "1SFB", 4)) return 1;
+		if (!memcmp(blk0 + 544, "BFS1", 4) || !memcmp(blk0 + 544, "1SFB", 4)) return 1;
+	}
+	return 0;
+}
 
 static int mount_cue(const char *name)
 {
@@ -225,7 +323,7 @@ static int mount_cue(const char *name)
 	txt[sz] = 0;
 
 	toc_t *t = &cd.toc;
-	char fpath[1024] = {};        // current FILE, resolved next to the cue
+	char fbin[512] = {};          // current FILE basename, resolved next to the cue
 	uint64_t fsize = 0;           // its byte size (from the first track's open)
 	uint32_t file_base = 0;       // disc LBA of the current FILE's frame 0
 	uint32_t synth = 0;           // accumulated synthesized (PREGAP cmd) frames
@@ -239,11 +337,13 @@ static int mount_cue(const char *name)
 	char *line = strtok(txt, "\r\n");
 	while (line && !bad)
 	{
+		if ((uint8_t)line[0] == 0xEF && (uint8_t)line[1] == 0xBB && (uint8_t)line[2] == 0xBF)
+			line += 3;
 		while (*line == ' ' || *line == '\t') line++;
 
-		if (!strncasecmp(line, "FILE", 4))
+		if (!strncasecmp(line, "FILE", 4) && (line[4] == ' ' || line[4] == '\t'))
 		{
-			// close out the previous FILE: its last track runs to file end
+			// close out the prior FILE: its last track runs to file end
 			if (prev_in_file >= 0)
 			{
 				cd_track_t *p = &t->tracks[prev_in_file];
@@ -252,25 +352,11 @@ static int mount_cue(const char *name)
 				p->end = p->start + (ffr > infile1 ? ffr - infile1 : 0);
 				file_base = p->end - synth;   // next file starts here (disc = file frames + synth)
 			}
-			char *q1 = strchr(line, '"');
-			char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
-			if (!q1 || !q2 || (q2 - q1) <= 1 || !strcasestr(q2 + 1, "BINARY"))
+			if (!parse_cue_file_line(line, fbin, sizeof(fbin)))
 			{
 				printf("Mac CD: cue FILE unsupported: %s\n", line);
 				bad = 1; break;
 			}
-			*q2 = 0;
-			const char *bn = cue_file_basename(q1 + 1);
-			if (!*bn)
-			{
-				printf("Mac CD: cue FILE empty basename\n");
-				bad = 1; break;
-			}
-			strncpy(fpath, name, sizeof(fpath) - 1);
-			fpath[sizeof(fpath) - 1] = 0;
-			char *slash = strrchr(fpath, '/');
-			if (slash) snprintf(slash + 1, sizeof(fpath) - (size_t)(slash + 1 - fpath), "%s", bn);
-			else       snprintf(fpath, sizeof(fpath), "%s", bn);
 			fsize = 0;
 			prev_in_file = -1;
 		}
@@ -301,36 +387,37 @@ static int mount_cue(const char *name)
 				uint32_t index1 = msf_field(line);
 				cd_track_t *k = &t->tracks[t->last];
 				memset(k, 0, sizeof(*k));
-				if (!fpath[0] || !FileOpen(&k->f, fpath))
+				if (!fbin[0] || !open_cue_bin(&k->f, name, fbin))
 				{
-					printf("Mac CD: cue references missing bin: %s\n", fpath[0] ? fpath : "?");
+					printf("Mac CD: cue references missing bin: %s\n", fbin[0] ? fbin : "?");
 					bad = 1; break;
 				}
 				if (!fsize) fsize = k->f.size;
 
-				synth += pending_pregap;
+				// Track 1 PREGAP is the standard 00:00:00..00:01:74 lead-in pause prior to disc LBA 0.
+				if (t->last > 0) synth += pending_pregap;
 				k->type        = (TrackType)cur_type;
 				k->sector_size = (int)cur_ss;
 				k->start       = (int)(file_base + synth + index1);
 				k->offset      = (int)index1 - k->start;   // source_frame = disc_lba + offset
-				k->pregap      = (int)((index0 >= 0 ? index1 - (uint32_t)index0 : 0) + pending_pregap);
+				k->pregap      = (int)((index0 >= 0 ? index1 - (uint32_t)index0 : 0) + (t->last > 0 ? pending_pregap : 0));
 				k->indexes[0]  = (index0 >= 0) ? index0 : (int)index1;
 				k->indexes[1]  = (int)index1;
 				k->index_num   = 2;
 				pending_pregap = 0;
 
-				// Aaru CUE dumps emit INDEX 00 00:00:00 / INDEX 01 00:02:00 on
-				// TRACK 01 even when file frame 0 is already disc LBA 0.
+				// Some CUE dumpers emit INDEX 00 00:00:00 / INDEX 01 00:02:00 on
+				// TRACK 01 even when file frame 0 is already disc LBA 0 (MSF 00:02:00).
 				if (t->last == 0 && cur_type != TT_CDDA && file_base == 0 && synth == 0 &&
 				    index0 == 0 && index1 == 150 &&
-				    probe_pvd(&k->f, cur_ss, layout_data_off(cur_m2, cur_ss)))
+				    track1_frame0_is_lba0(&k->f, cur_ss, layout_data_off(cur_m2, cur_ss)))
 				{
 					k->start  = 0;
 					k->offset = 0;
 					k->pregap = 0;
 				}
 
-				// previous track in the same FILE ends where this one's gap begins
+				// prior track in the same FILE ends where this track's gap begins
 				if (prev_in_file >= 0)
 				{
 					cd_track_t *p = &t->tracks[prev_in_file];
@@ -399,14 +486,13 @@ static int mount_raw(const char *name)
 
 	if (found < 0)
 	{
-		// No PVD (pure-HFS disc). Sync pattern at byte 0 => raw 2352;
-		// otherwise treat as flat 2048 (passthrough).
-		static const uint8_t sync[12] =
-			{ 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
-		uint8_t hdr[12] = {};
+		// No PVD (pure-HFS/APM/BFS disc). Sync pattern at byte 0 => raw 2352;
+		// inspect mode byte 15 to select Mode 1 (+16) vs XA Mode 2 Form 1 (+24).
+		uint8_t hdr[16] = {};
 		FileSeek(&k->f, 0, SEEK_SET);
 		FileReadAdv(&k->f, hdr, sizeof(hdr));
-		if (!memcmp(hdr, sync, sizeof(sync))) found = 1;
+		if (!memcmp(hdr, cd_raw_sync, sizeof(cd_raw_sync)))
+			found = (hdr[15] == 2) ? 3 : 1;
 	}
 
 	if (found < 0) found = 0;
@@ -443,19 +529,17 @@ static int cue_references_bin(const char *cue_rel, const char *bin_base)
 	txt[sz] = 0;
 
 	int hit = 0;
+	char bn[512];
 	char *line = strtok(txt, "\r\n");
 	while (line)
 	{
+		if ((uint8_t)line[0] == 0xEF && (uint8_t)line[1] == 0xBB && (uint8_t)line[2] == 0xBF)
+			line += 3;
 		while (*line == ' ' || *line == '\t') line++;
-		if (!strncasecmp(line, "FILE", 4))
+		if (!strncasecmp(line, "FILE", 4) && (line[4] == ' ' || line[4] == '\t') &&
+		    parse_cue_file_line(line, bn, sizeof(bn)))
 		{
-			char *q1 = strchr(line, '"');
-			char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
-			if (q1 && q2 && (q2 - q1) > 1)
-			{
-				*q2 = 0;
-				if (!strcasecmp(cue_file_basename(q1 + 1), bin_base)) { hit = 1; break; }
-			}
+			if (!strcasecmp(bn, bin_base)) { hit = 1; break; }
 		}
 		line = strtok(NULL, "\r\n");
 	}
@@ -747,8 +831,11 @@ void mac_cdrom_fill(int index, uint64_t lba, uint8_t *buf, int sz)
 				if (cd.rcache_trk == trk_idx && frame_lba >= cd.rcache_base &&
 				    frame_lba < cd.rcache_base + (int)cd.rcache_cnt)
 				{
-					uint32_t idx_in_cache = (uint32_t)(frame_lba - cd.rcache_base);
-					memcpy(buf + pos, cd.rcache + idx_in_cache * ss + soff + off, (size_t)chunk);
+					uint8_t *raw = cd.rcache + (uint32_t)(frame_lba - cd.rcache_base) * ss;
+					uint32_t eff_soff = soff;
+					if (ss == 2352 && eff_soff == 24 && !memcmp(raw, cd_raw_sync, sizeof(cd_raw_sync)) && raw[15] == 1)
+						eff_soff = 16;
+					memcpy(buf + pos, raw + eff_soff + off, (size_t)chunk);
 				}
 			}
 		}
