@@ -1,10 +1,10 @@
 # Main_MiSTer (`bender65816/Main_MiSTer`)
 
-Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`0d89452`) plus pending upstream contributions on `integration` (`056581b`) — [`#1490`](https://github.com/MiSTer-devel/Main_MiSTer/pull/1490) (upcoming Pentium-PC core support, DDR3 Ethernet bridge, and ATAPI CD-ROM translation), multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
+Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`5b573d3`) plus pending upstream contributions on `integration` (`dbb7bb0`) — [`#1490`](https://github.com/MiSTer-devel/Main_MiSTer/pull/1490) (upcoming Pentium-PC core support, DDR3 Ethernet bridge, and ATAPI CD-ROM translation), multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
 
 ## Prebuilt Release Binary ([`releases/`](./releases))
 
-- **Binary**: [`releases/MiSTer-bender-beta_20261227`](./releases/MiSTer-bender-beta_20261227) (`1,612,904` bytes, SHA-256 `3223b03612cbdbc567ba2dea10b84e653e8461177e3fbc9d20ea5c15d8af56dc`)
+- **Binary**: [`releases/MiSTer-bender-beta_20261227`](./releases/MiSTer-bender-beta_20261227) (`1,612,904` bytes, SHA-256 `27a0effc61c29cab8543ef387e19d2b19fb23c9e87512c733b2004d0375cf67f`)
 - **Release Notes & Checksums**: [`releases/README.md`](./releases/README.md)
 - **When needed**: Use this binary when running companion beta cores or testing pending PR features until the next official dated `MiSTer_YYYYMMDD` release rolls out via `update_all`.
 - **Companion FPGA Core Bitstreams**:
