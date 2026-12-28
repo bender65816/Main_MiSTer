@@ -1,10 +1,10 @@
 # Main_MiSTer (`bender65816/Main_MiSTer`)
 
-Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`e20e32f`, including merged Pentium-PC `#1490`) plus pending upstream contributions on `integration` (`1d85ec0`) — Pentium-PC `x86_share` shared folder support, multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
+Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`e20e32f`, including merged Pentium-PC `#1490`) plus pending upstream contributions on `integration` (`4d71dbd`) — Pentium-PC `x86_share` shared folder support and per-device NIC MAC hashing, multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
 
 ## Prebuilt Release Binary ([`releases/`](./releases))
 
-- **Binary**: [`releases/MiSTer-bender_20261228`](./releases/MiSTer-bender_20261228) (`1,617,000` bytes, SHA-256 `d5a7e9c4d9f1039e1a1203747b1a951f5b33d40d37c7e9d392d8a47dadf8e094`)
+- **Binary**: [`releases/MiSTer-bender_20261228`](./releases/MiSTer-bender_20261228) (`1,617,000` bytes, SHA-256 `2e8c84c4c801de1de94e4b9bb37a508e6649877a81a26d618ec7d1ebc97e5f72`)
 - **Release Notes & Checksums**: [`releases/README.md`](./releases/README.md)
 - **When needed**: Use this binary when running companion beta cores or testing pending PR features until the next official dated `MiSTer_YYYYMMDD` release rolls out via `update_all`.
 - **Companion FPGA Core Bitstreams**:
