@@ -4,7 +4,7 @@ Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_Mi
 
 ## Prebuilt Release Binary ([`releases/`](./releases))
 
-- **Binary**: [`releases/MiSTer-bender-beta_20261228`](./releases/MiSTer-bender-beta_20261228) (`1,612,904` bytes, SHA-256 `ad10e44c5a09775002c6daebf9994464a7d7c64b86246e87e9ac1d959b3996bd`)
+- **Binary**: [`releases/MiSTer-bender_20261228`](./releases/MiSTer-bender_20261228) (`1,612,904` bytes, SHA-256 `ad10e44c5a09775002c6daebf9994464a7d7c64b86246e87e9ac1d959b3996bd`)
 - **Release Notes & Checksums**: [`releases/README.md`](./releases/README.md)
 - **When needed**: Use this binary when running companion beta cores or testing pending PR features until the next official dated `MiSTer_YYYYMMDD` release rolls out via `update_all`.
 - **Companion FPGA Core Bitstreams**:

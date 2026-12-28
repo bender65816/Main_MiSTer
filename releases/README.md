@@ -5,7 +5,7 @@ Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/M
 ## Installation on MiSTer SD Card
 
 1. Back up your existing `/media/fat/MiSTer` binary on the MiSTer SD card.
-2. Copy `MiSTer-bender-beta_20261228` to `/media/fat/MiSTer` (renamed to `MiSTer`).
+2. Copy `MiSTer-bender_20261228` to `/media/fat/MiSTer` (renamed to `MiSTer`).
 3. Reboot MiSTer (or restart `MiSTer` over SSH).
 
 ## Included Pending Changes (Above Upstream `5b573d3`)
@@ -19,4 +19,4 @@ Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/M
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `MiSTer-bender-beta_20261228` (`cbd1a9e`) | 1,612,904 B | `9f15a44472e2a53a58f225c833f0701b` | `ad10e44c5a09775002c6daebf9994464a7d7c64b86246e87e9ac1d959b3996bd` |
+| `MiSTer-bender_20261228` (`cbd1a9e`) | 1,612,904 B | `9f15a44472e2a53a58f225c833f0701b` | `ad10e44c5a09775002c6daebf9994464a7d7c64b86246e87e9ac1d959b3996bd` |
