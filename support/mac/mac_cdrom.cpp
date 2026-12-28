@@ -253,8 +253,8 @@ static int open_cue_bin(fileTYPE *out, const char *cue_path, const char *bn)
 	char dir_rel[1024] = {};
 	if (slash)
 	{
-		size_t dlen = (size_t)(slash - cue_path);
-		if (dlen < sizeof(dir_rel)) memcpy(dir_rel, cue_path, dlen);
+		size_t dlen = (size_t)(slash - fpath);
+		if (dlen < sizeof(dir_rel)) memcpy(dir_rel, fpath, dlen);
 	}
 	DIR *d = opendir(getFullPath(dir_rel));
 	if (!d) return 0;

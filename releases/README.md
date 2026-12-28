@@ -1,6 +1,6 @@
 # Prebuilt MiSTer Binaries (`bender65816/Main_MiSTer`)
 
-Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`e20e32f`, including merged Pentium-PC `#1490`) plus pending changes on `integration` (`1d85ec0`), compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
+Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`e20e32f`, including merged Pentium-PC `#1490`) plus pending changes on `integration` (`6ae3793`), compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
 
 ## Installation on MiSTer SD Card
 
@@ -19,4 +19,4 @@ Ready-to-run ARM Linux `MiSTer` host binary built from upstream [`MiSTer-devel/M
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `MiSTer-bender_20261228` (`1d85ec0`) | 1,617,000 B | `53a5bc668a02e14ccf295641b2079095` | `d5a7e9c4d9f1039e1a1203747b1a951f5b33d40d37c7e9d392d8a47dadf8e094` |
+| `MiSTer-bender_20261228` (`6ae3793`) | 1,617,000 B | `bf30506fc4cc13a1d2c5b87a35515ea3` | `a19f99e36aed95dac3379c9062bcdf4a033ba9c7bb30a73bcd156ca6edc3db71` |
