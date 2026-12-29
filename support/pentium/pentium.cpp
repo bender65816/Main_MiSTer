@@ -1,8 +1,10 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
 #include "../../user_io.h"
+#include "../../menu.h"
 #include "../../spi.h"
 #include "../../file_io.h"
 #include "pentium.h"
@@ -26,10 +28,41 @@ char is_pentium_pc(void)
 	return type == 1;
 }
 
+static int pentium_mgl = 0;
+
+void pentium_set_mgl(int active)
+{
+	pentium_mgl = active ? 1 : 0;
+}
+
+int pentium_is_mgl(void)
+{
+	return is_pentium_pc() && pentium_mgl;
+}
+
 void pentium_reset(void)
 {
 	if (!is_pentium_pc()) return;
 	x86_share_reset();
+}
+
+void pentium_reset_settings(void)
+{
+	if (!is_pentium_pc()) return;
+
+	char str[64];
+	for (int i = 0; i < 6; i++)
+	{
+		snprintf(str, sizeof(str), "%s.s%d", user_io_get_core_name(), i);
+		FileDeleteConfig(str);
+		if (strcmp(user_io_get_core_name(0), user_io_get_core_name(1)))
+		{
+			snprintf(str, sizeof(str), "%s.s%d", user_io_get_core_name(1), i);
+			FileDeleteConfig(str);
+		}
+		StoreIdx_S(i, "");
+		user_io_file_mount("", i);
+	}
 }
 
 void pentium_poll(void)
