@@ -1,10 +1,10 @@
 # Main_MiSTer (`bender65816/Main_MiSTer`)
 
-Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`089b77f`, including merged Pentium-PC `#1490` and `#1499`) plus pending upstream contributions on `integration` (`5838cae`) — Pentium-PC per-device NIC MAC hashing, OSD slot labels / MGL mount isolation / Reset settings unmount, and Fixed-VHD footer stripping / Dynamic VHD rejection, multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
+Prebuilt ARM Linux `MiSTer` host binary tracking upstream [`MiSTer-devel/Main_MiSTer`](https://github.com/MiSTer-devel/Main_MiSTer) (`db3cdf2`, including merged Pentium-PC `#1490`, `#1499`, and `#1500`) plus pending upstream contributions on `integration` (`adec796`) — Pentium-PC OSD slot labels / MGL mount isolation / Reset settings unmount / Fixed-VHD footer handling, multi-data-track CUE/BIN CD-ROM support (`support/mac/`), BeBox and MacIIfx NVRAM auto-mount, and Apple IIgs 400K 3.5" / DC42 write-back / Sony GCR zone padding — compiled warning-free with `arm-none-linux-gnueabihf-gcc 10.2.1` and verified on DE10-Nano hardware.
 
 ## Prebuilt Release Binary ([`releases/`](./releases))
 
-- **Binary**: [`releases/MiSTer-bender_20261229`](./releases/MiSTer-bender_20261229) (`1,617,000` bytes, SHA-256 `0cb7a28c0e3d6f355e68454a1e5e6bfbcc91fdeb7bdf48f222c7e5b668b2cc35`)
+- **Binary**: [`releases/MiSTer-bender_20261230`](./releases/MiSTer-bender_20261230) (`1,617,240` bytes, SHA-256 `116f8dc812df997e2aaa5fefce3fcbf38d2aeed9c6659c5b00bb8bf1952428e1`)
 - **Release Notes & Checksums**: [`releases/README.md`](./releases/README.md)
 - **When needed**: Use this binary when running companion beta cores or testing pending PR features until the next official dated `MiSTer_YYYYMMDD` release rolls out via `update_all`.
 - **Companion FPGA Core Bitstreams**:
