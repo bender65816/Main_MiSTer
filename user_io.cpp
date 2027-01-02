@@ -782,6 +782,10 @@ static void parse_config()
 					{
 						pcfx_set_image(idx, str);
 					}
+					else if (is_nuon())
+					{
+						nuon_set_image(idx, str);
+					}
 					else if (is_bebox() && idx == BEBOX_NVRAM_SLOT)
 					{
 						bebox_remember_nvram(str);
@@ -1442,6 +1446,7 @@ void user_io_init(const char *path, const char *xml)
 	is_marty();
 	is_pcfx();
 	is_playdia();
+	is_nuon();
 	is_apple3();
 	is_pc88();
 	is_st();
@@ -1580,6 +1585,7 @@ void user_io_init(const char *path, const char *xml)
 					if (is_marty()) marty_init();
 					if (is_videobrain()) videobrain_init();
 					if (is_pcfx()) pcfx_init();
+					if (is_nuon()) nuon_init();
 					if (is_bebox()) bebox_init();
 
 					if (!strlen(path) || !user_io_file_tx(path, 0, 0, 0, 1))
@@ -1587,7 +1593,7 @@ void user_io_init(const char *path, const char *xml)
 						if (!is_cpc())
 						{
 							// check for multipart rom
-							for (char i = (boot0_loaded ? 1 : 0); i < 4; i++)
+							for (char i = (boot0_loaded ? 1 : 0); i < 8; i++)
 							{
 								if (is_n64() && i == 3) continue; // 64DD IPLs are loaded when an NDD is mounted.
 								sprintf(mainpath, "%s/boot%d.rom", home, i);
@@ -1681,6 +1687,7 @@ void user_io_init(const char *path, const char *xml)
 		if (is_marty() && xml && isXmlName(xml) == 2) marty_mgl_premount();
 		if (is_pcfx() && xml && isXmlName(xml) == 2) pcfx_mgl_premount();
 		if (is_playdia() && xml && isXmlName(xml) == 2) playdia_mgl_premount();
+		if (is_nuon() && xml && isXmlName(xml) == 2) nuon_mgl_premount();
 		if (is_maciifx()) maciifx_init();
 
 		// release reset
