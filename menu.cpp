@@ -2784,10 +2784,11 @@ void HandleUI(void)
 						if (is_saturn() && (ioctl_index == 1)) fs_Options |= SCANO_SAVES;
 						if (is_marty() && (ioctl_index == MARTY_SLOT_CARD)) fs_Options |= SCANO_SAVES;
 						if (is_pcfx() && (ioctl_index != PCFX_SLOT_CD)) fs_Options |= SCANO_SAVES;
+						if (is_nuon() && (ioctl_index != NUON_SLOT_DISC)) fs_Options |= SCANO_SAVES;
 						if (is_bebox() && (ioctl_index == BEBOX_NVRAM_SLOT)) fs_Options |= SCANO_SAVES;
 						if (is_maciifx() && (ioctl_index == MACIIFX_NVRAM_SLOT)) fs_Options |= SCANO_SAVES;
 
-						if ((is_saturn() && !(fs_Options & SCANO_SAVES)) || is_pce() || is_megacd() || is_3do() || is_x86() || is_pcat286() || is_cdi() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_neogeo() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD))
+						if ((is_saturn() && !(fs_Options & SCANO_SAVES)) || is_pce() || is_megacd() || is_3do() || is_x86() || is_pcat286() || is_cdi() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_neogeo() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD) || (is_nuon() && ioctl_index == NUON_SLOT_DISC))
 						{
 							//look for CHD too
 							if (!strcasestr(ext, "CHD"))
@@ -2915,6 +2916,7 @@ void HandleUI(void)
 									if (is_pcfx() && !ex && bit == PCFX_BIT_NEW_CARD) pcfx_new_card();
 									if (is_videobrain() && !ex && (bit == VIDEOBRAIN_BIT_NEW_TAPE || bit == VIDEOBRAIN_BIT_NEW_PRINTER)) videobrain_new_image(bit);
 									if (is_pcfx() && !ex && bit == PCFX_BIT_EJECT_CARD) pcfx_eject_card();
+									if (is_nuon() && !ex && bit == NUON_BIT_NEW_CARD) nuon_new_card();
 
 									user_io_status_set(opt, 1, ex);
 									if (is_n64() && !ex && !strcmp(opt, "[41]")) n64_save_dd_disk();
@@ -3185,6 +3187,10 @@ void HandleUI(void)
 			else if (is_playdia())
 			{
 				playdia_set_image(ioctl_index, selPath);
+			}
+			else if (is_nuon())
+			{
+				nuon_set_image(ioctl_index, selPath);
 			}
 			else if (is_bebox() && ioctl_index == BEBOX_NVRAM_SLOT)
 			{
@@ -6513,7 +6519,7 @@ void HandleUI(void)
 				char type = flist_SelectedItem()->de.d_type;
 				memcpy(name, flist_SelectedItem()->de.d_name, sizeof(name));
 
-				if ((fs_Options & SCANO_UMOUNT) && (is_megacd() || is_pce() || is_cdi() || is_neogeo() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_saturn() || is_3do() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD)) && type == DT_DIR && strcmp(flist_SelectedItem()->de.d_name, ".."))
+				if ((fs_Options & SCANO_UMOUNT) && (is_megacd() || is_pce() || is_cdi() || is_neogeo() || (is_psx() && !(fs_Options & SCANO_SAVES)) || is_saturn() || is_3do() || (is_marty() && ioctl_index == MARTY_SLOT_CD) || (is_pcfx() && ioctl_index == PCFX_SLOT_CD) || (is_playdia() && ioctl_index == PLAYDIA_SLOT_CD) || (is_nuon() && ioctl_index == NUON_SLOT_DISC)) && type == DT_DIR && strcmp(flist_SelectedItem()->de.d_name, ".."))
 				{
 					int len = strlen(selPath);
 					strcat(selPath, "/");
@@ -7418,7 +7424,7 @@ void HandleUI(void)
 
 	case MENU_MINIMIG_CHIPSET1:
 		helptext_idx = HELPTEXT_CHIPSET;
-		menumask = 0xFFF;
+		menumask = 0x1FFF;
 		OsdSetTitle("System");
 		parentstate = menustate;
 
@@ -7478,11 +7484,13 @@ void HandleUI(void)
 		strcpy(s, " Ethernet : ");
 		strcat(s, a2065_iface_msg(a2065_get_iface()));
 		OsdWrite(m++, s, menusub == 9, 0);
-		sprintf(s, " FDD Turbo: %s", minimig_config.floppy.speed ? "On" : "Off");
+		sprintf(s, " Toccata  : %s", (minimig_get_extcfg() & MINIMIG_EXTCFG_NO_TOCCATA) ? "Off" : "On");
 		OsdWrite(m++, s, menusub == 10, 0);
+		sprintf(s, " FDD Turbo: %s", minimig_config.floppy.speed ? "On" : "Off");
+		OsdWrite(m++, s, menusub == 11, 0);
 
 		for (int i = m; i < OsdGetSize() - 1; i++) OsdWrite(i, "", 0, 0);
-		OsdWrite(OsdGetSize() - 1, STD_BACK, menusub == 11, 0);
+		OsdWrite(OsdGetSize() - 1, STD_BACK, menusub == 12, 0);
 
 		menustate = MENU_MINIMIG_CHIPSET2;
 		break;
@@ -7646,13 +7654,18 @@ void HandleUI(void)
 				a2065_set_iface(m2);
 				menustate = MENU_MINIMIG_CHIPSET1;
 			}
-			else if (menusub == 10 && select)
+			else if (menusub == 10)
+			{
+				minimig_set_extcfg(minimig_get_extcfg() ^ MINIMIG_EXTCFG_NO_TOCCATA);
+				menustate = MENU_MINIMIG_CHIPSET1;
+			}
+			else if (menusub == 11 && select)
 			{
 				minimig_config.floppy.speed ^= 1;
 				minimig_ConfigFloppy(minimig_config.floppy.drives, minimig_config.floppy.speed);
 				menustate = MENU_MINIMIG_CHIPSET1;
 			}
-			else if (menusub == 11)
+			else if (menusub == 12)
 			{
 				menustate = MENU_MINIMIG_MAIN1;
 				menusub = 10;

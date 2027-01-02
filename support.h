@@ -116,6 +116,9 @@
 #include "support/pcfx/pcfx.h"
 #include "support/playdia/playdia.h"
 
+// NUON support
+#include "support/nuon/nuon.h"
+
 // VideoBrain support
 #include "support/videobrain/videobrain.h"
 
